@@ -13,6 +13,7 @@ RecSelfEvolve — 推荐系统自增强 Agent 启动入口
     PROJECT_ROOT     推荐模型项目根目录
 """
 import argparse
+import json
 import os
 import sys
 
