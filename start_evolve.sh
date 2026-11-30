@@ -8,16 +8,17 @@
 PROJECT_ROOT="/home/cuihongxi/Rec_SelEnhance"
 DATA_NAME="Beauty"
 BACKBONE="SASRec"
-GPU="0"
+GPU="4"
 
 # ---- LLM 配置 (根据你的环境修改) ----
 # LLM_URL="http://localhost:8000/v1"
 # LLM_KEY="EMPTY"
 # LLM_MODEL="DeepSeek-R1"
 
-LLM_URL="http://10.82.123.22:8000/v1"
+LLM_URL="http://127.0.0.1:8000/v1"
 LLM_KEY="EMPTY"
-LLM_MODEL="/share/cuihongxi/Qwen-235B-A22B-Instruct-2507"
+MODEL_PATH="/llm_reco_ssd/cuihongxi/Qwen/Qwen3-235B-A22B-Instruct-2507-FP8"
+LLM_MODEL="${MODEL_PATH}"
 
 # ---- 训练参数 ----
 LR="0.001"
@@ -36,7 +37,7 @@ STRATEGY="balanced"
 TEMPERATURE="0.7"
 TIMEOUT="7200"
 
-Workspace="Recmodel_Relax"
+Workspace="Recmodel"
 # ---- 日志配置 ----
 LOG_DIR="/home/cuihongxi/Rec_SelEnhance/agent_run_context_relax"
 LOG_FILE="${LOG_DIR}/evolve_$(date +%Y%m%d_%H%M%S).log"

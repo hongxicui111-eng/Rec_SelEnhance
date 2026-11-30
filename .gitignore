@@ -35,10 +35,10 @@ logs_v2/
 .agent_runs/
 
 # Large data files (keep data processing scripts)
-Recmodel/data/Beauty_train.txt
-Recmodel/data/Beauty_test.txt
-Recmodel/data/Beauty_val.txt
-Recmodel/data/id_meta_data.json
+# Recmodel/data/Beauty_train.txt
+# Recmodel/data/Beauty_test.txt
+# Recmodel/data/Beauty_val.txt
+# Recmodel/data/id_meta_data.json
 
 # VLLM cache and models
 *.cache/

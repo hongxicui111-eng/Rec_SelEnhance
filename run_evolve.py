@@ -23,7 +23,7 @@ from agent.config import AgentConfig
 from agent.core import RecSelfEvolveAgent
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="RecSelfEvolve — 推荐系统自增强 Agent",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -54,6 +54,8 @@ def parse_args():
                             choices=["Beauty", "Toys_and_Games", "Yelp",
                                      "Video_Games", "Sports_and_Outdoors"],
                             help="数据集 (默认: Beauty)")
+    proj_group.add_argument("--data-dir", default=None,
+                            help="已处理数据目录，包含 Beauty_train.txt / Beauty_val.txt 等文件；相对路径按启动目录解析")
     proj_group.add_argument("--backbone", default="SASRec",
                             choices=["SASRec"],
                             help="模型架构 (默认: SASRec)")
@@ -112,7 +114,7 @@ def parse_args():
     parser.add_argument("--log-dir", default="logs",
                         help="日志目录")
     parser.add_argument("--dry-run", action="store_true",
-                        help="仅检查配置, 不运行")
+                        help="仅显示解析后的配置，不启动训练或校验数据文件")
     parser.add_argument("--check-llm", action="store_true",
                         help="仅检查 LLM 服务")
 
@@ -129,7 +131,7 @@ def parse_args():
     surprise_group.add_argument("--surprise-threshold", type=float, default=0.5,
                                 help="惊喜度阈值")
 
-    return parser.parse_args()
+    return parser.parse_args(argv)
 
 
 def build_config(args) -> AgentConfig:
@@ -152,6 +154,8 @@ def build_config(args) -> AgentConfig:
     # 项目
     config.project_root = args.project or os.environ.get("PROJECT_ROOT") or config.project_root
     config.data_name = args.data
+    config.data_dir = (os.path.abspath(os.path.expanduser(args.data_dir))
+                       if args.data_dir is not None else None)
     config.backbone = args.backbone
     config.script_name = args.script
     config.gpu_id = args.gpu
@@ -171,6 +175,8 @@ def build_config(args) -> AgentConfig:
         "M": args.M,
         "epochs": args.epochs,
     }
+    if config.data_dir is not None:
+        config.extra_args["data_dir"] = config.data_dir
 
     # 进化控制
     config.max_iterations = args.iterations
@@ -198,6 +204,7 @@ def print_config(config: AgentConfig):
     print(f"  Project:    {config.project_root}")
     print(f"  Backbone:   {config.backbone}")
     print(f"  Data:       {config.data_name}")
+    print(f"  Data dir:   {config.data_dir or '(training script default)'}")
     print(f"  GPU:        {config.gpu_id}")
     print(f"  Multi-role: {config.enable_multi_role_workflow}")
     print(f"  Iterations: {config.max_iterations}")
@@ -214,7 +221,7 @@ def main():
 
     # Dry run
     if args.dry_run:
-        print("\n配置正确。运行 --check-llm 检查 LLM 服务, 或直接运行启动进化。")
+        print("\n配置已解析；尚未校验数据文件或连接 LLM，也未启动训练。")
         return
 
     # 检查 LLM
@@ -243,8 +250,6 @@ def main():
     agent.current_strategy = args.strategy
     try:
         result = agent.evolve()
-        if result.get("termination_reason") == "baseline_failed":
-            raise RuntimeError("No verified baseline was produced; inspect the experiment journal")
 
         # 保存结果
         os.makedirs(config.log_dir, exist_ok=True)
@@ -252,11 +257,21 @@ def main():
             "best_metrics": result["best_metrics"],
             "best_iteration": result["best_iteration"],
             "total_iterations": result["total_iterations"],
+            "termination_reason": result.get("termination_reason"),
+            "failure": result.get("failure"),
         }
         summary_path = os.path.join(config.log_dir, "evolution_summary.json")
         with open(summary_path, "w") as f:
             json.dump(summary, f, indent=2, ensure_ascii=False)
         print(f"\n结果摘要: {summary_path}")
+        if result.get("termination_reason") in ("baseline_failed", "blocked"):
+            failure = result.get("failure") or {}
+            print(f"任务停止: {failure.get('error') or 'No verified baseline was produced'}")
+            if failure.get("required_action"):
+                print(f"需要处理: {failure['required_action']}")
+            if failure.get("log_path"):
+                print(f"运行证据: {failure['log_path']}")
+            sys.exit(2 if result["termination_reason"] == "blocked" else 1)
 
     except KeyboardInterrupt:
         print("\n\n用户中断。实验日志: {}".format(

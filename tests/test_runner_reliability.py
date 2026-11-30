@@ -178,7 +178,9 @@ class RunnerReliabilityTests(unittest.TestCase):
 
     def test_builtin_script_requires_completion_record(self):
         self.script = self.root / "run_finetune_full.py"
-        self.adapter = SeqRecAdapter(str(self.root), script_name=self.script.name)
+        # This synthetic script tests the completion protocol, not dataset I/O.
+        self.adapter = SeqRecAdapter(str(self.root), script_name=self.script.name,
+                                     data_input_protocol=None)
         self.runner = FaultTolerantTrainRunner(self.adapter, timeout=5)
         result = self.run_script("print('NDCG@5: 0.3')\n")
         self.assert_failed(result)
@@ -187,7 +189,7 @@ class RunnerReliabilityTests(unittest.TestCase):
     def test_explicit_legacy_compatibility_is_supported(self):
         self.script = self.root / "run_finetune_full.py"
         self.adapter = SeqRecAdapter(str(self.root), script_name=self.script.name,
-                                     require_structured_result=False)
+                                     require_structured_result=False, data_input_protocol=None)
         self.runner = FaultTolerantTrainRunner(self.adapter, timeout=5)
         result = self.run_script("print('NDCG@5: 0.3')\n")
         self.assertEqual(result["status"], "SUCCESS", result)

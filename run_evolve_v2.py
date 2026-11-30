@@ -63,6 +63,8 @@ def parse_args(argv=None):
                             choices=["Beauty", "Toys_and_Games", "Yelp",
                                      "Video_Games", "Sports_and_Outdoors"],
                             help="数据集 (默认: Beauty)")
+    proj_group.add_argument("--data-dir", default=None,
+                            help="已处理数据目录，包含 Beauty_train.txt / Beauty_val.txt 等文件；相对路径按启动目录解析")
     proj_group.add_argument("--backbone", default="SASRec",
                             choices=["SASRec"],
                             help="模型架构 (默认: SASRec)")
@@ -153,7 +155,7 @@ def parse_args(argv=None):
     parser.add_argument("--log-dir", default="logs_v2",
                         help="日志目录 (默认: logs_v2)")
     parser.add_argument("--dry-run", action="store_true",
-                        help="仅检查配置, 不运行")
+                        help="仅显示解析后的配置，不启动训练或校验数据文件")
     parser.add_argument("--check-llm", action="store_true",
                         help="仅检查 LLM 服务")
 
@@ -179,6 +181,8 @@ def build_config(args) -> AgentConfig:
     # 项目
     config.project_root = args.project or os.environ.get("PROJECT_ROOT") or config.project_root
     config.data_name = args.data
+    config.data_dir = (os.path.abspath(os.path.expanduser(args.data_dir))
+                       if args.data_dir is not None else None)
     config.backbone = args.backbone
     config.script_name = args.script
     config.gpu_id = args.gpu
@@ -195,6 +199,8 @@ def build_config(args) -> AgentConfig:
         "M": args.M,
         "epochs": args.epochs,
     }
+    if config.data_dir is not None:
+        config.extra_args["data_dir"] = config.data_dir
 
     # 进化控制
     config.max_iterations = args.iterations
@@ -245,6 +251,7 @@ def print_config(args, config: AgentConfig):
     print(f"  Project:      {config.project_root}")
     print(f"  Backbone:     {config.backbone}")
     print(f"  Data:         {config.data_name}")
+    print(f"  Data dir:     {config.data_dir or '(training script default)'}")
     print(f"  GPU:          {config.gpu_id}")
     print(f"  Iterations:   {args.iterations}")
     print(f"  Strategy:     {args.strategy}")
@@ -340,7 +347,7 @@ def main():
 
     # Dry run
     if args.dry_run:
-        print("\n配置正确。运行 --check-llm 检查 LLM 服务, 或直接运行启动进化。")
+        print("\n配置已解析；尚未校验数据文件或连接 LLM，也未启动训练。")
         return
 
     # 检查 LLM

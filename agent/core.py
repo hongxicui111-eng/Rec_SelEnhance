@@ -183,6 +183,9 @@ class RecSelfEvolveAgent:
 
     def _create_adapter(self) -> SeqRecAdapter:
         """根据配置创建项目适配器"""
+        extra_args = dict(self.config.extra_args)
+        if self.config.data_dir is not None:
+            extra_args["data_dir"] = os.path.abspath(os.path.expanduser(self.config.data_dir))
         return create_adapter(
             project_root=self.config.project_root,
             script_name=self.config.script_name,
@@ -190,7 +193,7 @@ class RecSelfEvolveAgent:
             backbone=self.config.backbone,
             gpu_id=self.config.gpu_id,
             output_dir=self.config.output_dir,
-            extra_args=self.config.extra_args,
+            extra_args=extra_args,
             require_structured_result=self.config.require_structured_result,
         )
 

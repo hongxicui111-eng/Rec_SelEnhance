@@ -10,7 +10,7 @@ from .database import Program
 from .prompts import (QUERY_BASED_PHASE1_PROMPT, QUERY_BASED_PHASE2_PROMPT,
                       QUERY_BASED_FINAL_PROMPT)
 from .researcher import IdeaData
-from .workflow import EvolutionWorkflow, ExperimentState
+from .workflow import EvolutionWorkflow, ExperimentState, run_evidence
 
 
 def idea_dict(idea):
@@ -83,7 +83,11 @@ class V2CandidateEvaluator:
         result = self.workflow.evaluate_baseline(iteration=0)
         state = result.get("state")
         if state is None:
-            raise RuntimeError(f"V2 baseline failed verification: {result.get('error') or result.get('violations')}")
+            self.agent.journal.record({"iteration": 0,
+                "status": "BASELINE_BLOCKED" if result.get("blocking") else "BASELINE_FAILED",
+                **run_evidence(result)})
+            raise RuntimeError(f"V2 baseline failed verification: {result.get('error') or result.get('violations')}. "
+                               f"{result.get('required_action', '')} Evidence: {result.get('log_path', '')}")
         state.restore(self.agent)
         self.agent.journal.record({"status": "BASELINE_SUCCESS", **state.metadata()})
         return self._program(state, idea or IdeaData("初始模型", "真实评估的初始模型", "Baseline"))
@@ -135,8 +139,11 @@ class V2CandidateEvaluator:
             child_state = result.get("state")
             if child_state is None:
                 agent.journal.record({"iteration": iteration, "status": result.get("status", "FAILED"),
-                                      "parent_program": parent.id, "error": result.get("error"),
-                                      "run_id": result.get("run_id"), "proposal": proposal})
+                                      "parent_program": parent.id, **run_evidence(result),
+                                      "proposal": proposal})
+                if result.get("blocking"):
+                    raise RuntimeError(f"Experiment blocked: {result.get('error')}. "
+                                       f"{result.get('required_action', '')} Evidence: {result.get('log_path', '')}")
                 return None
             agent.journal.record({"status": "SUCCESS", "parent_program": parent.id,
                                   **child_state.metadata(), "proposal": proposal})

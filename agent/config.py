@@ -39,6 +39,7 @@ class AgentConfig:
     eval_script: str = "eval.py"
     script_name: str = "run_finetune_full.py"
     data_name: str = "Beauty"
+    data_dir: Optional[str] = None  # 包含 <data_name>_train.txt / _val.txt 的已处理数据目录
     backbone: str = "SASRec"
     gpu_id: str = "0"
     output_dir: str = "output"

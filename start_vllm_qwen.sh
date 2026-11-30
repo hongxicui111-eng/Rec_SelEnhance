@@ -5,12 +5,12 @@
 # ============================================================
 
 # 配置参数
-MODEL_PATH="/share/cuihongxi/Qwen-235B-A22B-Instruct-2507"
+MODEL_PATH="/llm_reco_ssd/cuihongxi/Qwen/Qwen3-235B-A22B-Instruct-2507-FP8"
 HOST="0.0.0.0"
 PORT="8000"
 GPU_MEMORY_UTIL="0.85"
 MAX_MODEL_LEN="16384"
-TENSOR_PARALLEL_SIZE="8"
+TENSOR_PARALLEL_SIZE="4"
 DTYPE="auto"
 
 # 日志配置

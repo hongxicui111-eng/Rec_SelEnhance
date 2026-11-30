@@ -17,6 +17,16 @@ def changed_experiment_identity(parameters, config):
             if key in parameters and parameters[key] != config.get(key, defaults.get(key))]
 
 
+def run_evidence(result):
+    """Retain operational facts; full stdout and stderr stay at log_path."""
+    fields = ("run_id", "log_path", "cwd", "command", "effective_config", "transaction_id",
+              "error", "error_category", "returncode", "fixable", "blocking", "stop_reason",
+              "required_action", "action", "diagnostics", "data_preflight", "violations",
+              "fix_attempts", "failed_phase", "repair_history")
+    return {"run_status": result.get("status"),
+            **{key: copy.deepcopy(result[key]) for key in fields if key in result}}
+
+
 @dataclass
 class ExperimentState:
     snapshot_id: str
@@ -56,9 +66,23 @@ class EvolutionWorkflow:
     def __init__(self, agent):
         self.agent = agent
 
+    def inspect_data_inputs(self):
+        """Resolve cheap external prerequisites before model calls or imports."""
+        a = self.agent
+        invocation = a.adapter.build_train_invocation()
+        check = a.adapter.check_data_inputs(invocation)
+        if check.get("ok", False):
+            return None
+        # The runner persists the same check as a structured BLOCKED run, with
+        # its actual cwd, absolute input paths and a reusable evidence log.
+        return a.trainer.run()
+
     def evaluate_baseline(self, iteration=-1):
         """A baseline repair is provisional until its metrics also pass checks."""
         a = self.agent
+        prerequisite_failure = self.inspect_data_inputs()
+        if prerequisite_failure is not None:
+            return prerequisite_failure
         original = ExperimentState(a.struct_applier.create_checkpoint(),
                                    copy.deepcopy(a.adapter.base_args), {},
                                    copy.deepcopy(getattr(a, '_current_train_result', {})), -1)
@@ -67,12 +91,16 @@ class EvolutionWorkflow:
         a._active_transaction_id = original.snapshot_id
         try:
             result = a._phase_run_verify_fix_retry(iteration, phase_name="baseline")
+            if result.get("status") != "SUCCESS":
+                # Missing metrics are expected after an execution failure; do not
+                # hide its root cause behind a second list of metric violations.
+                return result
             violations = a.safety.check_metrics(result.get("metrics", {}))
             if a.guard._get_primary_value(result.get("metrics", {})) is None:
                 violations.append("Required primary metric is missing or non-finite")
             if result.get("evaluation_split") not in (None, "validation"):
                 violations.append("Only validation results may guide evolution")
-            if result.get("status") != "SUCCESS" or violations:
+            if violations:
                 return {**result, "status": "BASELINE_FAILED", "violations": violations}
             state = ExperimentState.capture(a, result, -1)
             committed = True
@@ -165,25 +193,32 @@ class EvolutionWorkflow:
         count = a.config.max_iterations if max_iterations is None else max_iterations
         if count < 0:
             raise ValueError("max_iterations must be non-negative")
-        a._check_llm_health()
+        prerequisite_failure = self.inspect_data_inputs() if count else None
+        if prerequisite_failure is None:
+            a._check_llm_health()
         incumbent = None
         attempts = 0
+        terminal_failure = None
         for iteration in range(count):
             a.current_iteration = iteration
-            attempts += 1
             if incumbent is None:
-                baseline = self.evaluate_baseline(iteration)
+                baseline = prerequisite_failure or self.evaluate_baseline(iteration)
                 if baseline.get("status") != "SUCCESS":
-                    a.journal.record({"iteration": iteration, "status": "BASELINE_FAILED",
-                                      "error": baseline.get("error"), "violations": baseline.get("violations")})
+                    terminal_failure = run_evidence(baseline)
+                    a.journal.record({"iteration": iteration,
+                                      "status": "BASELINE_BLOCKED" if baseline.get("blocking") else "BASELINE_FAILED",
+                                      **terminal_failure})
                     a._consecutive_fail_count += 1
-                    continue
+                    # The bounded repair loop has already finished. Candidate
+                    # budget must not restart that loop with the same baseline.
+                    break
                 incumbent = baseline["state"]
                 incumbent.restore(a)
                 # The original baseline is a real candidate for best, including
                 # when every subsequent proposal fails or regresses.
                 a.guard.update(-1, incumbent.metrics, incumbent.config)
                 a.journal.record({"status": "BASELINE_SUCCESS", **incumbent.metadata()})
+            attempts += 1
             incumbent.restore(a)
             a.iter_memory.save_source_snapshot(iteration)
             analysis = a._phase_surprise_analysis(incumbent.metrics)
@@ -204,9 +239,11 @@ class EvolutionWorkflow:
             if state is None:
                 a._consecutive_fail_count += 1
                 a.journal.record({"iteration": iteration, "status": result.get("status"),
-                                  "error": result.get("error"), "violations": result.get("violations"),
-                                  "run_id": result.get("run_id"), "log_path": result.get("log_path"),
+                                  **run_evidence(result),
                                   "proposal": proposal})
+                if result.get("blocking"):
+                    terminal_failure = run_evidence(result)
+                    break
                 continue
             a._consecutive_fail_count = 0
             decision = a.guard.update(iteration, state.metrics, state.config)
@@ -228,7 +265,10 @@ class EvolutionWorkflow:
             "best_iteration": incumbent.iteration if incumbent else -1,
             "best_experiment": incumbent.metadata() if incumbent else None,
             "total_iterations": attempts,
-            "termination_reason": "max_iterations_reached" if incumbent or count == 0 else "baseline_failed",
+            "termination_reason": ("blocked" if terminal_failure and terminal_failure.get("blocking")
+                                   else "baseline_failed" if terminal_failure and incumbent is None
+                                   else "max_iterations_reached"),
+            "failure": terminal_failure,
             "structural_change_summary": a.iter_memory.get_summary_stats(),
             "consecutive_fail_count": a._consecutive_fail_count,
         }

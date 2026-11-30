@@ -12,6 +12,7 @@ import re
 import json
 import os
 import shlex
+import stat
 import sys
 import logging
 from typing import Optional, List
@@ -261,7 +262,8 @@ class SeqRecAdapter:
                  data_name: str = "Beauty", backbone: str = "SASRec",
                  gpu_id: str = "0", output_dir: str = "output",
                  extra_args: dict = None,
-                 require_structured_result: Optional[bool] = None):
+                 require_structured_result: Optional[bool] = None,
+                 data_input_protocol: Optional[str] = "auto"):
         self.project_root = project_root
         self.script_name = script_name
         self.data_name = data_name
@@ -272,6 +274,11 @@ class SeqRecAdapter:
             os.path.basename(script_name) == "run_finetune_full.py"
             if require_structured_result is None else bool(require_structured_result)
         )
+        self.data_input_protocol = (
+            "seqrec_text_v1" if os.path.basename(script_name) == "run_finetune_full.py" else None
+        ) if data_input_protocol == "auto" else data_input_protocol
+        if self.data_input_protocol not in (None, "seqrec_text_v1"):
+            raise ValueError(f"Unsupported data input protocol: {self.data_input_protocol}")
         # 默认参数 (除 project_root/data/backbone 以外的固定参数)
         self.base_args = {
             "data_name": data_name,
@@ -353,6 +360,69 @@ class SeqRecAdapter:
             "env": {"CUDA_VISIBLE_DEVICES": str(args.get("gpu_id", self.gpu_id))},
             "effective_config": args,
         }
+
+    def check_data_inputs(self, invocation: dict) -> dict:
+        """Check only the declared inputs of the built-in sequence-data protocol.
+
+        Paths use the same cwd/configuration as the training process. This does
+        not search for alternatives, inspect record contents, or create data.
+        External adapters can explicitly set data_input_protocol=None.
+        """
+        diagnostic = {
+            "ok": True, "applicable": self.data_input_protocol is not None,
+            "protocol": self.data_input_protocol, "cwd": invocation.get("cwd"),
+            "data_dir": None, "data_name": None, "expected_paths": {},
+            "inputs": [], "issues": [],
+        }
+        if self.data_input_protocol is None:
+            return diagnostic
+
+        config = invocation.get("effective_config", {})
+        cwd = os.path.abspath(invocation["cwd"])
+        # None is omitted from argv; an explicitly empty directory is cwd,
+        # exactly as os.path.join(args.data_dir, args.data_name) in the script.
+        configured_dir = config.get("data_dir")
+        configured_dir = "./data/" if configured_dir is None else str(configured_dir)
+        configured_name = config.get("data_name")
+        data_name = "Beauty" if configured_name is None else str(configured_name)
+        data_dir = os.path.abspath(os.path.join(cwd, configured_dir))
+        diagnostic.update(cwd=cwd, data_dir=data_dir, data_name=data_name)
+        if not os.path.isdir(data_dir):
+            kind = "data_directory_not_directory" if os.path.exists(data_dir) else "data_directory_missing"
+            diagnostic["issues"].append({"issue": kind, "path": data_dir})
+
+        suffixes = [("train", "_train.txt"), ("validation", "_val.txt")]
+        if str(config.get("eval_split", "validation")).lower() == "test":
+            suffixes.append(("test", "_test.txt"))
+        for split, suffix in suffixes:
+            path = os.path.abspath(os.path.join(data_dir, data_name) + suffix)
+            diagnostic["expected_paths"][split] = path
+            entry = {"split": split, "path": path, "exists": False,
+                     "is_file": False, "size_bytes": None, "issue": None}
+            try:
+                info = os.stat(path)
+                entry.update(exists=True, is_file=stat.S_ISREG(info.st_mode), size_bytes=info.st_size)
+                if not entry["is_file"]:
+                    entry["issue"] = "not_a_file"
+                elif info.st_size == 0:
+                    entry["issue"] = "empty_file"
+                elif not os.access(path, os.R_OK):
+                    entry["issue"] = "unreadable_file"
+            except (FileNotFoundError, NotADirectoryError):
+                entry["issue"] = "missing_file"
+            except OSError as exc:
+                entry.update(issue="unreadable_file", error=f"{type(exc).__name__}: {exc}")
+            diagnostic["inputs"].append(entry)
+            if entry["issue"]:
+                diagnostic["issues"].append({"split": split, "path": path, "issue": entry["issue"]})
+        diagnostic["ok"] = not diagnostic["issues"]
+        if not diagnostic["ok"]:
+            diagnostic["required_action"] = (
+                "请提供非空的真实数据文件，并使用 --data-dir <已有数据目录> 指定目录；"
+                f"数据集名应为 {data_name!r}，所需完整路径见 expected_paths。"
+                "不要修改模型源码来绕过缺失的数据。"
+            )
+        return diagnostic
 
     def validate_train_command(self, cmd: str) -> dict:
         """

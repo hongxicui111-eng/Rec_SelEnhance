@@ -22,6 +22,9 @@ class WorkflowTests(unittest.TestCase):
         self.source.write_text('value = 0\n')
         config = AgentConfig(project_root=str(self.root), log_dir=str(Path(self.temp.name) / 'logs'), smoke_epochs=0)
         self.agent = RecSelfEvolveAgent(config)
+        # These unit scenarios mock training; real data checks have separate
+        # subprocess and prerequisite regression coverage.
+        self.agent.adapter.data_input_protocol = None
         self.agent._phase_preflight_check = Mock(return_value={'status': 'PASS'})
         self.agent._check_llm_health = Mock()
         self.agent._phase_surprise_analysis = Mock(return_value=None)
@@ -94,6 +97,34 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result['termination_reason'], 'baseline_failed')
         self.assertEqual(self.source.read_text(), 'value = 0\n')
         self.assertEqual(self.agent.adapter.base_args, original)
+
+    def test_missing_data_blocks_once_before_llm_and_preserves_evidence(self):
+        self.agent.adapter.data_input_protocol = 'seqrec_text_v1'
+        (self.root / 'run_finetune_full.py').write_text("raise AssertionError('must not execute')\n")
+        self.agent._diagnose_and_propose_fix_with_llm = Mock(side_effect=AssertionError('must not guess data paths'))
+        result = self.run_quiet(self.agent.evolve, 20)
+        self.assertEqual(result['termination_reason'], 'blocked')
+        self.assertEqual(result['total_iterations'], 0)
+        self.agent._check_llm_health.assert_not_called()
+        self.agent._diagnose_and_propose_fix_with_llm.assert_not_called()
+        self.assertEqual(self.source.read_text(), 'value = 0\n')
+        records = self.agent.journal.records
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]['status'], 'BASELINE_BLOCKED')
+        self.assertEqual(records[0]['stop_reason'], 'missing_input_data')
+        self.assertTrue(Path(records[0]['log_path']).is_file())
+        self.assertTrue(records[0]['diagnostics']['expected_paths']['train'].endswith('Beauty_train.txt'))
+        self.assertNotIn('violations', records[0])
+
+    def test_unfixable_baseline_is_not_restarted_by_candidate_budget(self):
+        self.agent.trainer.run = Mock(side_effect=lambda param_overrides: self.result(param_overrides, status='FAILED'))
+        self.agent._diagnose_and_propose_fix_with_llm = Mock(return_value={'not_fixable': True})
+        result = self.run_quiet(self.agent.evolve, 20)
+        self.assertEqual(result['termination_reason'], 'baseline_failed')
+        self.assertEqual(self.agent.trainer.run.call_count, 1)
+        self.assertEqual(self.agent._diagnose_and_propose_fix_with_llm.call_count, 1)
+        self.assertEqual(result['failure']['stop_reason'], 'not_fixable')
+        self.assertNotIn('violations', result['failure'])
 
     def test_baseline_remains_best_when_all_candidates_regress(self):
         calls = []

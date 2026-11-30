@@ -53,7 +53,7 @@ class FaultTolerantTrainRunner:
             "effective_config": effective_config, "run_id": run_id,
             "log_path": str(log_path), "returncode": None,
             "action": "skip_iteration", "result_source": None,
-            "eval_only": eval_only,
+            "eval_only": eval_only, "blocking": False,
         }
         started = time.monotonic()
         try:
@@ -67,6 +67,25 @@ class FaultTolerantTrainRunner:
                     error="Train command validation failed: " + " | ".join(check.get("issues", [])),
                     error_category="CONFIG_ERROR", fixable=True, action="fix_and_retry",
                     diagnostics=check,
+                )
+                return result
+
+            data_checker = getattr(self.adapter, "check_data_inputs", None)
+            data_check = data_checker(invocation) if callable(data_checker) else None
+            if data_check is not None:
+                result["data_preflight"] = data_check
+            if data_check is not None and not data_check.get("ok", False):
+                error = "Required input data is unavailable: " + "; ".join(
+                    f"{issue['path']} ({issue['issue']})" for issue in data_check.get("issues", []))
+                required_action = data_check.get("required_action", "请通过 --data-dir 指定已有数据目录")
+                evidence = error + "\n" + required_action + "\n" + json.dumps(
+                    data_check, ensure_ascii=False, indent=2) + "\n"
+                log_path.write_text(evidence, encoding="utf-8")
+                result.update(
+                    status="BLOCKED", error=error, error_category="DATA_ERROR",
+                    fixable=False, action="provide_data", stop_reason="missing_input_data",
+                    blocking=True, required_action=required_action, diagnostics=data_check,
+                    log=evidence,
                 )
                 return result
 

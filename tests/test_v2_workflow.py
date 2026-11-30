@@ -57,6 +57,11 @@ class V2WorkflowTests(unittest.TestCase):
         self.source = self.root / "models.py"
         self.source.write_text("value = 0\n")
         (self.root / "run_finetune_full.py").write_text(TRAIN_SCRIPT)
+        # Valid synthetic fixtures satisfy the built-in dataset prerequisite;
+        # the harmless training subprocess still does not import a model backend.
+        (self.root / "data").mkdir()
+        for split in ("train", "val"):
+            (self.root / "data" / f"Beauty_{split}.txt").write_text("1 2 3 1700000000\n")
         self.logs = Path(self.temp.name) / "logs"
         self.config = AgentConfig(project_root=str(self.root), log_dir=str(self.logs),
                                   train_timeout=5, llm_enable_semantic_compression=False,
