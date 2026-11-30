@@ -68,6 +68,9 @@ class CoderAgent:
         max_reflection_times: int = 3,
         timeout: int = 120,
         max_retries: int = 3,
+        max_context_tokens: int = 32768,
+        prompt_safety_ratio: float = 0.75,
+        max_output_tokens: Optional[int] = None,
     ):
         self.model = model
         self.temperature = temperature
@@ -79,6 +82,9 @@ class CoderAgent:
             model=model,
             timeout=timeout,
             max_retries=max_retries,
+            max_context_tokens=max_context_tokens,
+            prompt_safety_ratio=prompt_safety_ratio,
+            max_output_tokens=max_output_tokens,
         )
         
         # 主题上下文

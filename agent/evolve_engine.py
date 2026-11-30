@@ -81,6 +81,9 @@ class EvolutionEngine:
             temperature=config.get("researcher_temperature", 0.7),
             max_reflection_times=max_research_reflect,
             search_time_bias=search_time_bias,
+            max_context_tokens=config.get("llm_max_context_tokens", 32768),
+            prompt_safety_ratio=config.get("llm_prompt_safety_ratio", 0.75),
+            max_output_tokens=config.get("llm_max_tokens"),
         )
         
         self.coder = CoderAgent(
@@ -89,6 +92,9 @@ class EvolutionEngine:
             model=config.get("model", "gpt-4o"),
             temperature=config.get("coder_temperature", 0.4),
             max_reflection_times=max_coding_reflect,
+            max_context_tokens=config.get("llm_max_context_tokens", 32768),
+            prompt_safety_ratio=config.get("llm_prompt_safety_ratio", 0.75),
+            max_output_tokens=config.get("llm_max_tokens"),
         )
         
         # 初始化数据库

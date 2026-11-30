@@ -87,8 +87,9 @@ class StructureApplier:
     # 主入口 — 应用一组结构修改
     # ════════════════════════════════════════
 
-    def apply_structural_changes(self, structural_changes: List[Dict]) -> Dict:
-        """Apply a proposal atomically; every edit is required for success."""
+    def apply_structural_changes(self, structural_changes: List[Dict], *,
+                                 execute_validation: bool = True) -> Dict:
+        """Apply edits atomically; autonomous callers run execution separately."""
         empty_result = {
             "applied_changes": [], "failed_changes": [],
             "files_modified": [], "post_edit_context": {},
@@ -121,7 +122,11 @@ class StructureApplier:
             if not failed:
                 self._validation_checkpoint_id = snapshot_id
                 try:
-                    validation = self._validate_all_modified_files(sorted(files_modified))
+                    if execute_validation:
+                        validation = self._validate_all_modified_files(sorted(files_modified))
+                    else:
+                        validation = self._validate_all_modified_files(
+                            sorted(files_modified), execute_validation=False)
                 finally:
                     self._validation_checkpoint_id = None
                 if not validation["all_passed"]:
@@ -884,7 +889,8 @@ class StructureApplier:
     # 校验 — 语法 + 执行验证
     # ════════════════════════════════════════
 
-    def _validate_all_modified_files(self, file_paths: List[str]) -> Dict:
+    def _validate_all_modified_files(self, file_paths: List[str], *,
+                                     execute_validation: bool = True) -> Dict:
         """
         校验所有修改后的文件
 
@@ -917,7 +923,8 @@ class StructureApplier:
                 continue
 
             # 检查 2: 执行验证 (import check)
-            exec_result = self._validate_by_execution(file_path)
+            exec_result = (self._validate_by_execution(file_path) if execute_validation else
+                           {"passed": True, "detail": "Execution deferred to explicit diagnostic/training tools"})
             if not exec_result["passed"]:
                 results[file_path] = exec_result
                 all_passed = False

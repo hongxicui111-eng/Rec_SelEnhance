@@ -65,7 +65,7 @@ class V2WorkflowTests(unittest.TestCase):
         self.logs = Path(self.temp.name) / "logs"
         self.config = AgentConfig(project_root=str(self.root), log_dir=str(self.logs),
                                   train_timeout=5, llm_enable_semantic_compression=False,
-                                  smoke_epochs=0)
+                                  smoke_epochs=0, agent_runtime='legacy')
         self.agent = RecSelfEvolveAgent(self.config)
         self.agent._max_code_fix_rounds = 0
         self.agent.llm.chat = Mock(side_effect=AssertionError("Unexpected LLM call"))
@@ -153,7 +153,8 @@ class V2WorkflowTests(unittest.TestCase):
     def test_cli_uses_shared_baseline_query_evaluation_and_restores_best(self):
         args = parse_args(["--project", str(self.root), "--log-dir", str(self.logs),
                            "--iterations", "1", "--num-islands", "2", "--population-size", "4",
-                           "--disable-search", "--coder-temp", "0.21", "--researcher-temp", "0.61"])
+                           "--disable-search", "--coder-temp", "0.21", "--researcher-temp", "0.61",
+                           "--agent-runtime", "legacy"])
         replies = [json.dumps(READ_MODEL), json.dumps(proposal(0, 1, 0.0002))]
         with patch("agent.llm_client.LLMClient.chat", side_effect=replies) as llm, \
                 patch("agent.researcher.ResearcherAgent.run", new_callable=AsyncMock) as research:

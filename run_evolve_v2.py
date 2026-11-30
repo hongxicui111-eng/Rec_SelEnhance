@@ -34,6 +34,7 @@ from agent.coder import CoderAgent
 from agent.database import Program, ProgramDatabase
 from agent.evolve_engine import EvolutionEngine
 from agent.llm_client import LLMClient
+from agent.runtime_options import add_runtime_arguments, apply_runtime_arguments, resume_engineering_cli
 
 
 def parse_args(argv=None):
@@ -159,7 +160,10 @@ def parse_args(argv=None):
     parser.add_argument("--check-llm", action="store_true",
                         help="仅检查 LLM 服务")
 
+    add_runtime_arguments(parser)
     parsed = parser.parse_args(argv)
+    if parsed.resume_from and parsed.resume_agent_session:
+        parser.error("--resume-from cannot be combined with --resume-agent-session")
     supplied = sys.argv[1:] if argv is None else argv
     unsupported = ["--search-time-bias", "--item-text-map", "--surprise-topk",
                    "--num-wrong-cases", "--num-train-subset", "--surprise-threshold"]
@@ -218,15 +222,19 @@ def build_config(args) -> AgentConfig:
     config.num_train_subset = args.num_train_subset
     config.surprise_threshold = args.surprise_threshold
 
-    return config
+    return apply_runtime_arguments(config, args)
 
 
-def build_engine_config(args) -> dict:
+def build_engine_config(args, config=None) -> dict:
     """构建 EvolutionEngine 专用配置"""
+    config = config or build_config(args)
     return {
-        "model": args.llm_model or os.environ.get("LLM_MODEL") or "Qwen2.5-72B-Instruct",
-        "api_url": args.llm_url or os.environ.get("LLM_API_URL") or "http://localhost:8000/v1",
-        "api_key": args.llm_key or os.environ.get("LLM_API_KEY") or "EMPTY",
+        "model": config.llm_model,
+        "api_url": config.llm_api_url,
+        "api_key": config.llm_api_key,
+        "llm_max_context_tokens": config.llm_max_context_tokens,
+        "llm_prompt_safety_ratio": config.llm_prompt_safety_ratio,
+        "llm_max_tokens": config.llm_max_tokens,
         "problem_name": f"{args.backbone}_{args.data}",
         "problem_description": (
             f"优化 {args.backbone} 序列推荐模型在 {args.data} 数据集上的表现。"
@@ -254,6 +262,8 @@ def print_config(args, config: AgentConfig):
     print(f"  Data dir:     {config.data_dir or '(training script default)'}")
     print(f"  GPU:          {config.gpu_id}")
     print(f"  Iterations:   {args.iterations}")
+    print(f"  Runtime:      {config.agent_runtime} (steps={config.agent_max_steps}, training={config.agent_training_budget})")
+    print(f"  LLM tokens:   context={config.llm_max_context_tokens}, output={config.llm_max_tokens}")
     print(f"  Strategy:     {args.strategy}")
     print("-" * 60)
     print(f"  Num Islands:  {args.num_islands}")
@@ -279,12 +289,14 @@ async def run_evolution(args, config: AgentConfig):
     config.project_root = os.path.abspath(config.project_root)
     config.log_dir = os.path.abspath(config.log_dir)
     agent = RecSelfEvolveAgent(config=config)
+    if config.agent_resume_session:
+        return resume_engineering_cli(agent)
     agent.current_strategy = {"explorative": "aggressive", "focused": "conservative"}.get(
         args.strategy, args.strategy)
     evaluator = V2CandidateEvaluator(agent, primary_metric=args.primary_metric,
                                      query_rounds=args.max_coding_reflect)
     engine = EvolutionEngine(
-        config=build_engine_config(args), project_root=config.project_root,
+        config=build_engine_config(args, config), project_root=config.project_root,
         max_iterations=args.iterations, max_research_reflect=args.max_research_reflect,
         search_time_bias=args.search_time_bias,
         max_coding_reflect=args.max_coding_reflect, population_size=args.population_size,
@@ -342,7 +354,11 @@ async def run_evolution(args, config: AgentConfig):
 
 def main():
     args = parse_args()
-    config = build_config(args)
+    try:
+        config = build_config(args)
+    except ValueError as exc:
+        print(f"配置错误: {exc}", file=sys.stderr)
+        sys.exit(2)
     print_config(args, config)
 
     # Dry run

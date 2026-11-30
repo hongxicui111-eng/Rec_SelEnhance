@@ -20,7 +20,8 @@ class WorkflowTests(unittest.TestCase):
         self.root.mkdir()
         self.source = self.root / 'models.py'
         self.source.write_text('value = 0\n')
-        config = AgentConfig(project_root=str(self.root), log_dir=str(Path(self.temp.name) / 'logs'), smoke_epochs=0)
+        config = AgentConfig(project_root=str(self.root), log_dir=str(Path(self.temp.name) / 'logs'),
+                             smoke_epochs=0, agent_runtime='legacy')
         self.agent = RecSelfEvolveAgent(config)
         # These unit scenarios mock training; real data checks have separate
         # subprocess and prerequisite regression coverage.

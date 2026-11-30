@@ -20,6 +20,17 @@ class AgentConfig:
     llm_max_context_tokens: int = 32768
     llm_prompt_safety_ratio: float = 0.75
 
+    # ---- 自主工程运行时 ----
+    agent_runtime: str = "autonomous"  # autonomous / legacy
+    agent_max_steps: int = 24
+    agent_training_budget: int = 3
+    agent_time_budget_seconds: int = 18000
+    agent_context_chars: int = 36000
+    agent_diagnostic_timeout: int = 30
+    agent_data_roots: list = field(default_factory=list)
+    agent_resume_session: Optional[str] = None
+    agent_user_input: str = ""
+
     # 原始代码始终通过有界查询提供；语义摘要仅用于实验记录。
     enable_code_query: bool = True
     max_query_rounds: int = 4

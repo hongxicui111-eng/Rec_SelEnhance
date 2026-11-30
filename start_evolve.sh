@@ -1,4 +1,5 @@
 #!/bin/bash
+set -eo pipefail
 
 # ============================================================
 # RecSelfEvolve Agent 启动脚本
@@ -19,6 +20,11 @@ LLM_URL="http://127.0.0.1:8000/v1"
 LLM_KEY="EMPTY"
 MODEL_PATH="/llm_reco_ssd/cuihongxi/Qwen/Qwen3-235B-A22B-Instruct-2507-FP8"
 LLM_MODEL="${MODEL_PATH}"
+
+# ---- 自主工程运行时 (上下文窗口需与vLLM服务一致) ----
+ENGINEERING_RUNTIME="${ENGINEERING_RUNTIME:-autonomous}"
+LLM_CONTEXT_TOKENS="${LLM_CONTEXT_TOKENS:-16384}"
+LLM_MAX_TOKENS="${LLM_MAX_TOKENS:-4096}"
 
 # ---- 训练参数 ----
 LR="0.001"
@@ -43,7 +49,7 @@ LOG_DIR="/home/cuihongxi/Rec_SelEnhance/agent_run_context_relax"
 LOG_FILE="${LOG_DIR}/evolve_$(date +%Y%m%d_%H%M%S).log"
 
 # 创建日志目录
-mkdir -p ${LOG_DIR}
+mkdir -p "${LOG_DIR}"
 
 # 打印配置信息
 echo "=========================================="
@@ -59,7 +65,7 @@ echo "日志目录: ${LOG_DIR}"
 echo "=========================================="
 
 # 启动进化
-cd ${PROJECT_ROOT}
+cd "${PROJECT_ROOT}"
 
 python run_evolve.py \
     --project "${PROJECT_ROOT}/${Workspace}" \
@@ -69,6 +75,9 @@ python run_evolve.py \
     --llm-url "${LLM_URL}" \
     --llm-key "${LLM_KEY}" \
     --llm-model "${LLM_MODEL}" \
+    --agent-runtime "${ENGINEERING_RUNTIME}" \
+    --llm-context-tokens "${LLM_CONTEXT_TOKENS}" \
+    --llm-max-tokens "${LLM_MAX_TOKENS}" \
     --lr ${LR} \
     --batch-size ${BATCH_SIZE} \
     --hidden-size ${HIDDEN_SIZE} \
@@ -83,7 +92,8 @@ python run_evolve.py \
     --temperature ${TEMPERATURE} \
     --timeout ${TIMEOUT} \
     --log-dir "${LOG_DIR}" \
-    2>&1 | tee ${LOG_FILE}
+    "$@" \
+    2>&1 | tee "${LOG_FILE}"
 
 # 运行结束
 echo "运行结束，日志: ${LOG_FILE}"

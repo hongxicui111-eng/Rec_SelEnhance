@@ -11,6 +11,7 @@ from .prompts import (QUERY_BASED_PHASE1_PROMPT, QUERY_BASED_PHASE2_PROMPT,
                       QUERY_BASED_FINAL_PROMPT)
 from .researcher import IdeaData
 from .workflow import EvolutionWorkflow, ExperimentState, run_evidence
+from .experiment_controller import validate_restored_experiment
 
 
 def idea_dict(idea):
@@ -27,6 +28,7 @@ class V2CandidateEvaluator:
         self.workflow = EvolutionWorkflow(agent)
         self.agent.guard.primary_metric = primary_metric
         self.query_rounds = query_rounds or agent.config.max_query_rounds
+        self._restore_file_cache = {}
 
     def _state(self, program):
         data = program.metadata.get("experiment_state")
@@ -40,14 +42,48 @@ class V2CandidateEvaluator:
         store = program.metadata.get("snapshot_store")
         if not isinstance(store, str) or not Path(store).is_dir():
             raise ValueError(f"Program {program.id} source checkpoint store is unavailable")
-        self.agent.struct_applier._snapshot_dir = Path(store)
         return state
 
     def restore(self, program):
         state = self._state(program)
-        state.restore(self.agent)
-        self.agent._code_query_tool.refresh_cache()
-        return state
+        agent = self.agent
+        applier = agent.struct_applier
+        original_store = applier._snapshot_dir
+        original_log_dir = applier._log_dir
+        original_config = copy.deepcopy(agent.adapter.base_args)
+        original_run = copy.deepcopy(getattr(agent, "_current_train_result", {}))
+        original_pointer = applier._current_snapshot_id
+        original_backup = applier._backup_branch
+        original_applied = copy.deepcopy(applier._applied_changes)
+        original_snapshot = applier.create_checkpoint()
+        try:
+            applier._snapshot_dir = Path(program.metadata["snapshot_store"]).resolve()
+            applier._log_dir = applier._snapshot_dir.parent
+            state.restore(agent)
+            verification = validate_restored_experiment(
+                agent, state.config, state.run, state.metrics, self._restore_file_cache)
+            if not verification["ok"]:
+                raise ValueError(f"Program {program.id} cannot be restored as a verified experiment: "
+                                 + verification["error"])
+            applier._current_snapshot_id = None
+            applier._backup_branch = None
+            applier._applied_changes = []
+            agent._code_query_tool.refresh_cache()
+            return state
+        except Exception:
+            applier._snapshot_dir = original_store
+            applier._log_dir = original_log_dir
+            restored = applier.restore_checkpoint(original_snapshot)
+            agent.adapter.base_args = original_config
+            agent._current_train_result = original_run
+            applier._current_snapshot_id = original_pointer
+            applier._backup_branch = original_backup
+            applier._applied_changes = original_applied
+            agent._code_query_tool.refresh_cache()
+            if not restored.get("ok"):
+                raise RuntimeError("Failed experiment restoration also failed to restore the original workspace: "
+                                   + str(restored))
+            raise
 
     def _source_view(self, state):
         snapshot = self.agent.struct_applier._snapshot_dir / state.snapshot_id
@@ -107,30 +143,39 @@ class V2CandidateEvaluator:
                 "inspirations": [{"id": p.id, "idea": idea_dict(p.idea), "metrics": p.metrics}
                                  for p in inspirations],
             }
-            metrics = json.dumps(state.metrics, ensure_ascii=False)
-            proposal = agent._fix_with_query_mode(
-                phase1_prompt_template=QUERY_BASED_PHASE1_PROMPT,
-                phase2_prompt_template=QUERY_BASED_PHASE2_PROMPT,
-                final_prompt_template=QUERY_BASED_FINAL_PROMPT,
-                phase1_prompt_kwargs={
-                    "project_context": agent.adapter.build_llm_context(),
-                    "current_metrics": metrics,
-                    "experiment_journal": agent.journal.summarize(n=8),
-                    "code_index": agent._code_query_tool.build_code_index(),
-                    "structural_history": agent.iter_memory.build_history_context_for_llm(
-                        current_iteration=iteration, current_metrics=state.metrics),
-                    "rollback_warning": agent.iter_memory.build_rollback_aware_context(),
-                    "surprise_info": ("## 研究计划\n" + json.dumps(research, ensure_ascii=False)
-                                      + "\n## 探索策略\n" + agent._get_strategy_instruction()),
-                    "current_hidden_size": state.config.get("hidden_size", 64),
-                },
-                phase2_extra_kwargs={"current_metrics": metrics},
-                final_extra_kwargs={"current_metrics": metrics},
-                system_prompt=("你是推荐模型实现工程师。将研究计划转为可验证的参数修改和精确源码补丁；"
-                               "必须查询真实项目代码及调用方，不要输出独立的替代模型文件。"),
-                temperature=agent.config.coder_temperature,
-                max_query_rounds=self.query_rounds,
-            )
+            if agent.config.agent_runtime == "autonomous":
+                from .engineering_agent import propose_with_tools
+                engineering = propose_with_tools(agent, state, research)
+                if engineering.get("status") in ("BLOCKED", "INTERRUPTED", "FAILED", "ERROR"):
+                    raise RuntimeError("Engineering task needs input: " + str(
+                        engineering.get("required_action") or engineering.get("stop_reason"))
+                        + "; session=" + str(engineering.get("session_path")))
+                proposal = engineering.get("proposal")
+            else:
+                metrics = json.dumps(state.metrics, ensure_ascii=False)
+                proposal = agent._fix_with_query_mode(
+                    phase1_prompt_template=QUERY_BASED_PHASE1_PROMPT,
+                    phase2_prompt_template=QUERY_BASED_PHASE2_PROMPT,
+                    final_prompt_template=QUERY_BASED_FINAL_PROMPT,
+                    phase1_prompt_kwargs={
+                        "project_context": agent.adapter.build_llm_context(),
+                        "current_metrics": metrics,
+                        "experiment_journal": agent.journal.summarize(n=8),
+                        "code_index": agent._code_query_tool.build_code_index(),
+                        "structural_history": agent.iter_memory.build_history_context_for_llm(
+                            current_iteration=iteration, current_metrics=state.metrics),
+                        "rollback_warning": agent.iter_memory.build_rollback_aware_context(),
+                        "surprise_info": ("## 研究计划\n" + json.dumps(research, ensure_ascii=False)
+                                          + "\n## 探索策略\n" + agent._get_strategy_instruction()),
+                        "current_hidden_size": state.config.get("hidden_size", 64),
+                    },
+                    phase2_extra_kwargs={"current_metrics": metrics},
+                    final_extra_kwargs={"current_metrics": metrics},
+                    system_prompt=("你是推荐模型实现工程师。将研究计划转为可验证的参数修改和精确源码补丁；"
+                                   "必须查询真实项目代码及调用方，不要输出独立的替代模型文件。"),
+                    temperature=agent.config.coder_temperature,
+                    max_query_rounds=self.query_rounds,
+                )
             if not proposal or proposal.get("not_fixable"):
                 agent.journal.record({"iteration": iteration, "status": "NO_PROPOSAL",
                                       "parent_program": parent.id})

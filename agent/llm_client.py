@@ -5,6 +5,7 @@ import time
 import logging
 from typing import Optional
 import re
+import math
 
 logger = logging.getLogger("rec_self_evolve.llm")
 
@@ -20,7 +21,11 @@ class LLMClient:
                  model: str = "Qwen2.5-72B-Instruct",
                  timeout: int = 120, max_retries: int = 3,
                  max_context_tokens: int = 32768,
-                 prompt_safety_ratio: float = 0.75):
+                 prompt_safety_ratio: float = 0.75,
+                 max_output_tokens: Optional[int] = None):
+        if max_output_tokens is not None and (isinstance(max_output_tokens, bool)
+                or not isinstance(max_output_tokens, int) or max_output_tokens < 1):
+            raise ValueError("max_output_tokens must be a positive integer or None")
         self.api_url = api_url.rstrip("/") + "/v1" if "/v1" not in api_url else api_url.rstrip("/")
         self.api_key = api_key
         self.model = model
@@ -28,7 +33,9 @@ class LLMClient:
         self.max_retries = max_retries
         self.max_context_tokens = max_context_tokens
         self.prompt_safety_ratio = max(0.1, min(prompt_safety_ratio, 0.95))
+        self.max_output_tokens = max_output_tokens
         self._client = None
+        self.last_error = None
 
     @property
     def client(self):
@@ -38,6 +45,7 @@ class LLMClient:
                 base_url=self.api_url,
                 api_key=self.api_key,
                 timeout=self.timeout,
+                max_retries=0,  # This wrapper owns retries; do not multiply them in the SDK.
             )
         return self._client
 
@@ -45,7 +53,9 @@ class LLMClient:
         """粗略估算 token（中文/英文混合场景下取保守值）"""
         if not text:
             return 0
-        return max(1, len(text) // 3)
+        ascii_chars = sum(ord(character) < 128 for character in text)
+        non_ascii_chars = len(text) - ascii_chars
+        return (ascii_chars + 2) // 3 + non_ascii_chars * 2
 
     def _estimate_messages_tokens(self, messages: list) -> int:
         total = 0
@@ -143,12 +153,55 @@ class LLMClient:
         return fitted
 
     def chat(self, messages: list, temperature: float = 0.7,
-             max_tokens: int = 4096) -> Optional[str]:
+             max_tokens: int = 4096, request_timeout: Optional[float] = None) -> Optional[str]:
         """
         调用 LLM 聊天接口, 带完整重试逻辑
         返回: 模型回复文本, 或 None (所有重试均失败)
         """
         last_error = None
+        self.last_error = None
+        if self.max_output_tokens is not None:
+            max_tokens = min(max_tokens, self.max_output_tokens)
+        deadline = None
+        if request_timeout is not None:
+            if isinstance(request_timeout, bool) or not isinstance(request_timeout, (int, float)) \
+                    or not math.isfinite(request_timeout):
+                raise ValueError("request_timeout must be a finite number of seconds")
+            deadline = time.monotonic() + max(0.0, float(request_timeout))
+
+        def remaining():
+            return deadline - time.monotonic() if deadline is not None else None
+
+        def deadline_failed():
+            cause = self.last_error
+            self.last_error = {
+                "type": "TimeoutError", "message": "LLM request exhausted its total time budget",
+                "stop_reason": "time_budget_exhausted", "cause": cause,
+            }
+            logger.warning("LLM request time budget exhausted; last failure: %s", cause)
+            return None
+
+        def backoff(seconds, attempt):
+            if attempt >= self.max_retries:
+                return True  # No unnecessary sleep after the final failed attempt.
+            if deadline is None:
+                logger.warning("LLM retry in %.3fs", seconds)
+                time.sleep(seconds)
+                return True
+            left = remaining()
+            if left <= 0:
+                deadline_failed()
+                return False
+            delay = min(float(seconds), left)
+            logger.warning("LLM retry in %.3fs (remaining budget %.3fs)", delay, left)
+            time.sleep(delay)
+            if remaining() <= 0:
+                deadline_failed()
+                return False
+            return True
+
+        if deadline is not None and remaining() <= 0:
+            return deadline_failed()
         messages = self._fit_messages_to_context(messages, max_tokens=max_tokens)
         est_tokens = self._estimate_messages_tokens(messages)
         logger.info(f"LLM prompt estimated tokens after fit: {est_tokens}")
@@ -171,15 +224,26 @@ class LLMClient:
                     f"total {sum(len(m.get('content','')) for m in messages)} chars")
 
         for attempt in range(1, self.max_retries + 1):
+            if deadline is not None and remaining() <= 0:
+                return deadline_failed()
             try:
                 logger.info(f"LLM call attempt {attempt}/{self.max_retries} "
                             f"(model={self.model})")
-                resp = self.client.chat.completions.create(
-                    model=self.model,
-                    messages=messages,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
+                api = self.client
+                request = {"model": self.model, "messages": messages,
+                           "temperature": temperature, "max_tokens": max_tokens}
+                if deadline is not None:
+                    options = getattr(api, "with_options", None)
+                    if callable(options):
+                        api = options(max_retries=0)
+                    left = remaining()
+                    if left <= 0:
+                        return deadline_failed()
+                    request["timeout"] = min(float(self.timeout), left)
+                resp = api.chat.completions.create(**request)
+                if deadline is not None and remaining() <= 0:
+                    # A late response cannot authorize a mutation after the task deadline.
+                    return deadline_failed()
                 content = resp.choices[0].message.content
                 
                 # ── 输出 LLM 完整响应内容 (让用户能看到 LLM 到底说了什么!) ──
@@ -202,6 +266,7 @@ class LLMClient:
                 
                 if content and len(content.strip()) > 0:
                     logger.info(f"LLM response OK ({len(content)} chars)")
+                    self.last_error = None
                     return content
                 else:
                     # 即使内容太短也输出, 让用户看到 LLM 返回了什么
@@ -213,18 +278,27 @@ class LLMClient:
                     logger.warning(f"LLM response empty or too short: '{content}'")
                     # 对空回复重试, 但短回复(有内容)直接返回
                     if not content or len(content.strip()) == 0:
+                        last_error = RuntimeError("LLM returned an empty response")
+                        self.last_error = {"type": "EmptyResponse", "message": str(last_error),
+                                           "stop_reason": "empty_response", "attempt": attempt}
                         continue
                     else:
                         # 短但非空回复 — 直接返回, 让调用方决定是否有效
                         logger.info(f"LLM response short but non-empty ({len(content)} chars), returning it")
                         return content
 
-            except ImportError:
+            except ImportError as exc:
+                self.last_error = {"type": type(exc).__name__, "message": str(exc),
+                                   "stop_reason": "missing_dependency"}
                 logger.error("openai package not installed. Run: pip install openai")
                 return None
 
             except Exception as e:
                 last_error = e
+                self.last_error = {"type": type(e).__name__, "message": str(e),
+                                   "stop_reason": "request_failed", "attempt": attempt}
+                if deadline is not None and remaining() <= 0:
+                    return deadline_failed()
                 error_str = str(e).lower()
 
                 # ---- 分类处理 ----
@@ -232,29 +306,33 @@ class LLMClient:
                 # 超时: 指数退避
                 if "timeout" in error_str or "timed out" in error_str:
                     wait = 2 ** attempt
-                    logger.warning(f"LLM timeout (attempt {attempt}), waiting {wait}s...")
-                    time.sleep(wait)
+                    logger.warning(f"LLM timeout (attempt {attempt})")
+                    if not backoff(wait, attempt):
+                        return None
                     continue
 
                 # 限流: 长等待
                 elif "rate limit" in error_str or "429" in error_str:
                     wait = 30 * attempt
-                    logger.warning(f"LLM rate limited, waiting {wait}s...")
-                    time.sleep(wait)
+                    logger.warning("LLM rate limited")
+                    if not backoff(wait, attempt):
+                        return None
                     continue
 
                 # 服务不可用
                 elif "service unavailable" in error_str or "503" in error_str:
                     wait = 10 * attempt
-                    logger.warning(f"LLM service unavailable, waiting {wait}s...")
-                    time.sleep(wait)
+                    logger.warning("LLM service unavailable")
+                    if not backoff(wait, attempt):
+                        return None
                     continue
 
                 # 模型过载
                 elif "overloaded" in error_str or "capacity" in error_str:
                     wait = 15 * attempt
-                    logger.warning(f"LLM overloaded, waiting {wait}s...")
-                    time.sleep(wait)
+                    logger.warning("LLM overloaded")
+                    if not backoff(wait, attempt):
+                        return None
                     continue
 
                 # 上下文过长
@@ -263,7 +341,7 @@ class LLMClient:
                     logger.error("Context too long, retry with more aggressive compression")
                     messages = self._fit_messages_to_context(messages, max_tokens=max_tokens)
                     # 进一步降低输出长度，换取更多输入空间
-                    max_tokens = max(512, int(max_tokens * 0.8))
+                    max_tokens = min(max_tokens, max(512, int(max_tokens * 0.8)))
                     if attempt < self.max_retries:
                         continue
                     return None
@@ -279,7 +357,8 @@ class LLMClient:
                     print(f"\n  ⚠ LLM error (attempt {attempt}/{self.max_retries}): {e}\n")
                     logger.warning(f"LLM error (attempt {attempt}): {e}")
                     if attempt < self.max_retries:
-                        time.sleep(2 ** attempt)
+                        if not backoff(2 ** attempt, attempt):
+                            return None
                     continue
 
         # ── 所有重试失败时输出到控制台 ──

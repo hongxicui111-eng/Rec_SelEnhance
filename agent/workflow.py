@@ -22,7 +22,8 @@ def run_evidence(result):
     fields = ("run_id", "log_path", "cwd", "command", "effective_config", "transaction_id",
               "error", "error_category", "returncode", "fixable", "blocking", "stop_reason",
               "required_action", "action", "diagnostics", "data_preflight", "violations",
-              "fix_attempts", "failed_phase", "repair_history")
+              "fix_attempts", "failed_phase", "repair_history", "session_id", "session_path", "steps",
+              "llm_error", "last_observation_id", "diagnostic_artifact")
     return {"run_status": result.get("status"),
             **{key: copy.deepcopy(result[key]) for key in fields if key in result}}
 
@@ -58,7 +59,8 @@ class ExperimentState:
             "source_snapshot": self.snapshot_id, "effective_config": self.config,
             "metrics": self.metrics, "iteration": self.iteration,
             **{key: self.run.get(key) for key in (
-                "run_id", "log_path", "checkpoint_path", "evaluation_split", "result_source", "transaction_id")},
+                "run_id", "log_path", "checkpoint_path", "evaluation_split", "result_source", "transaction_id",
+                "session_id", "session_path")},
         }
 
 
@@ -75,7 +77,11 @@ class EvolutionWorkflow:
             return None
         # The runner persists the same check as a structured BLOCKED run, with
         # its actual cwd, absolute input paths and a reusable evidence log.
-        return a.trainer.run()
+        blocked = a.trainer.run()
+        if a.config.agent_runtime == 'autonomous' and a.config.agent_data_roots:
+            from .engineering_agent import recover_data_configuration
+            return recover_data_configuration(a, blocked)
+        return blocked
 
     def evaluate_baseline(self, iteration=-1):
         """A baseline repair is provisional until its metrics also pass checks."""
@@ -128,7 +134,24 @@ class EvolutionWorkflow:
         previous_transaction = getattr(a, '_active_transaction_id', None)
         a._active_transaction_id = uuid.uuid4().hex
         try:
-            if changes:
+            prepared = proposal.get('prepared_candidate')
+            if prepared:
+                if prepared.get('parent_snapshot_id') != parent.snapshot_id:
+                    return {'status': 'INVALID_PROPOSAL', 'error': 'Prepared candidate belongs to another parent'}
+                restored = a.struct_applier.restore_checkpoint(prepared.get('snapshot_id'))
+                if not restored.get('ok'):
+                    return {'status': 'INVALID_PROPOSAL', 'error': 'Prepared candidate snapshot could not be restored'}
+                from .engineering_agent import source_digest
+                if source_digest(a) != prepared.get('source_hash'):
+                    return {'status': 'INVALID_PROPOSAL', 'error': 'Prepared source does not match its verified snapshot'}
+                params = copy.deepcopy(prepared['effective_config'])
+                if changed_experiment_identity(params, parent.config):
+                    return {'status': 'INVALID_PROPOSAL', 'error': 'Prepared configuration changes experiment identity'}
+                accepted_patch = bool(changes)
+                applied = {'status': 'SUCCESS', 'applied_changes': changes,
+                           'files_modified': [change.get('target_file') for change in changes],
+                           'engineering_session': prepared.get('session_id')}
+            elif changes:
                 applied = a.struct_applier.apply_structural_changes(changes)
                 if applied.get("status") != "SUCCESS":
                     # Repair patch matching using fresh source, without running
@@ -199,6 +222,7 @@ class EvolutionWorkflow:
         incumbent = None
         attempts = 0
         terminal_failure = None
+        stopping_reason = None
         for iteration in range(count):
             a.current_iteration = iteration
             if incumbent is None:
@@ -225,7 +249,21 @@ class EvolutionWorkflow:
             a._last_surprise_report = analysis.get("evaluation_report") if analysis else None
             a._last_case_analysis = analysis.get("case_analysis") if analysis else None
             a._last_wrong_text_cases = analysis.get("wrong_text_cases") if analysis else None
-            if a._multi_role_enabled:
+            if a.config.agent_runtime == 'autonomous':
+                from .engineering_agent import propose_with_tools
+                engineering = propose_with_tools(a, incumbent)
+                proposal = engineering.get('proposal')
+                if engineering.get('status') == 'NO_CHANGES':
+                    stopping_reason = 'no_supported_improvement'
+                    break
+                if engineering.get('status') in ('BLOCKED', 'INTERRUPTED', 'FAILED', 'ERROR'):
+                    is_blocked = engineering.get('status') in ('BLOCKED', 'INTERRUPTED')
+                    stopping_reason = 'blocked' if is_blocked else 'engineering_failed'
+                    terminal_failure = {**run_evidence(engineering), 'blocking': is_blocked,
+                                        'session_path': engineering.get('session_path')}
+                    a.journal.record({'iteration': iteration, 'status': 'ENGINEERING_STOPPED', **terminal_failure})
+                    break
+            elif a._multi_role_enabled:
                 proposal = a._phase_multi_role_analyze_and_propose(incumbent.metrics)
             elif a._code_query_enabled:
                 proposal = a._phase_query_based_analyze_and_propose(incumbent.metrics)
@@ -265,9 +303,9 @@ class EvolutionWorkflow:
             "best_iteration": incumbent.iteration if incumbent else -1,
             "best_experiment": incumbent.metadata() if incumbent else None,
             "total_iterations": attempts,
-            "termination_reason": ("blocked" if terminal_failure and terminal_failure.get("blocking")
+            "termination_reason": (stopping_reason or ("blocked" if terminal_failure and terminal_failure.get("blocking")
                                    else "baseline_failed" if terminal_failure and incumbent is None
-                                   else "max_iterations_reached"),
+                                   else "max_iterations_reached")),
             "failure": terminal_failure,
             "structural_change_summary": a.iter_memory.get_summary_stats(),
             "consecutive_fail_count": a._consecutive_fail_count,

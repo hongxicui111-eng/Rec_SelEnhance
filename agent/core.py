@@ -78,6 +78,7 @@ class RecSelfEvolveAgent:
             max_retries=self.config.llm_max_retries,
             max_context_tokens=self.config.llm_max_context_tokens,
             prompt_safety_ratio=self.config.llm_prompt_safety_ratio,
+            max_output_tokens=self.config.llm_max_tokens,
         )
         self.trainer = FaultTolerantTrainRunner(
             adapter=self.adapter,
@@ -157,6 +158,9 @@ class RecSelfEvolveAgent:
                 max_reflection_times=self.config.max_reflection_rounds,
                 timeout=self.config.llm_timeout,
                 max_retries=self.config.llm_max_retries,
+                max_context_tokens=self.config.llm_max_context_tokens,
+                prompt_safety_ratio=self.config.llm_prompt_safety_ratio,
+                max_output_tokens=self.config.llm_max_tokens,
             )
             self._coder_agent = CoderAgent(
                 api_url=self.config.llm_api_url,
@@ -166,6 +170,9 @@ class RecSelfEvolveAgent:
                 max_reflection_times=self.config.max_reflection_rounds,
                 timeout=self.config.llm_timeout,
                 max_retries=self.config.llm_max_retries,
+                max_context_tokens=self.config.llm_max_context_tokens,
+                prompt_safety_ratio=self.config.llm_prompt_safety_ratio,
+                max_output_tokens=self.config.llm_max_tokens,
             )
             # Debugger 使用独立 LLM 调用 (温度更低, 更精确)
             self._debugger_llm = LLMClient(
@@ -176,6 +183,7 @@ class RecSelfEvolveAgent:
                 max_retries=self.config.llm_max_retries,
                 max_context_tokens=self.config.llm_max_context_tokens,
                 prompt_safety_ratio=self.config.llm_prompt_safety_ratio,
+                max_output_tokens=self.config.llm_max_tokens,
             )
             logger.info("Multi-role workflow enabled: Planner→Researcher→Coder→Debugger")
 
@@ -523,6 +531,11 @@ class RecSelfEvolveAgent:
         struct_result: dict = None, metrics_before: dict = None,
     ) -> dict:
         """Repair a failed run transactionally, preserving effective parameters."""
+        if self.config.agent_runtime == "autonomous":
+            from .engineering_agent import run_autonomous_training
+            return run_autonomous_training(self, iteration, param_overrides, phase_name,
+                                           structural_changes=structural_changes,
+                                           struct_result=struct_result, metrics_before=metrics_before)
         from .repair import run_repair_loop
         return run_repair_loop(self, iteration, param_overrides, phase_name,
                                structural_changes, struct_result, metrics_before)

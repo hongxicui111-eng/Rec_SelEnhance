@@ -9,7 +9,7 @@ An LLM-driven agent that iteratively improves SASRec recommendation models throu
 The system consists of three core components:
 
 - **Recmodel/** — SASRec recommendation model with fine-tuning, error case extraction, and surprise evaluation
-- **agent/** — Self-evolving agent with bounded code queries, transactional experiments, and a shared training/repair loop
+- **agent/** — Autonomous engineering loop, persistent tool sessions, and a shared experiment controller
 - **run_evolve.py** — Main entry point for running the evolution process
 
 ## Quick Start
@@ -51,11 +51,11 @@ If a run reports a missing `Beauty_train.txt`, it establishes that the expected 
 1. Train and validate the baseline, then register it as the initial best version.
 2. Read relevant source with bounded, persistent query evidence. Analyze training/validation cases from the exact checkpoint of that run.
 3. Apply the candidate patch atomically. Every required edit must match exactly once; ambiguous or partial patches are rejected.
-4. Compile/check imports, then run a short training check (`--smoke-epochs 1` by default). Retain successful repairs and restore the full epoch budget for the measured run.
+4. Use CPU diagnostics for imports/tests as needed, pass syntax preflight, then run a short training check (`--smoke-epochs 1` by default). Retain successful repairs and restore the full epoch budget for the measured run.
 5. Train and evaluate on validation data. Require clean process exit, finite recommendation metrics, and the built-in script's completion record with a verified checkpoint.
 6. Accept an improving candidate. Otherwise restore the parent source, full configuration and run identity together. Restoring a version does not retrain it or reuse another version's metrics.
 
-[workflow.py](./agent/workflow.py) owns experiments; [repair.py](./agent/repair.py) owns bounded repair attempts. Repairs accumulate effective parameters, stop on an explicit unfixable/no-progress result, and restore their transaction on failure or exception. Failed repairs do not automatically escalate into rewriting an entire file.
+[workflow.py](./agent/workflow.py) owns candidate selection and rollback; [engineering_agent.py](./agent/engineering_agent.py) connects the autonomous tool loop to measured experiments. [repair.py](./agent/repair.py) remains available with `--agent-runtime legacy`. Repairs accumulate effective parameters, stop on missing prerequisites or exhausted budgets, and restore their transaction on failure or exception.
 
 Each successful state binds a source snapshot, effective configuration, metrics and archived checkpoint. Training stdout/stderr and run metadata are stored under `<project>/.agent_runs/<run_id>/`; source snapshots and experiment journals are stored under `--log-dir`. Keep both directories to restore recorded versions. These snapshots isolate sequential experiments; they are not a security sandbox, and concurrent agents should use separate project checkouts.
 
@@ -98,83 +98,165 @@ For a small real integration run after configuring data, model dependencies and 
 python3 run_evolve.py --project ./Recmodel --data Beauty --data-dir /absolute/path/to/processeddata --iterations 2 --epochs 3 --batch-size 64 --smoke-epochs 1
 ```
 
-## Agent runtime redesign (target architecture)
+## Autonomous agent runtime
 
-The missing-data incident exposed a gap between applying valid patches and
-solving a task: the agent repeatedly changed path strings without any evidence
-that a dataset existed at those paths. More prompt roles do not supply that
-missing evidence. The proposed next runtime separates three responsibilities:
+Both entry points now use `--agent-runtime autonomous` by default. The engineering
+agent repeatedly chooses one tool action from the current evidence, receives its
+observed result, and chooses the next action. It can inspect several files before
+editing, repair configuration without touching source, run a diagnostic, or
+request a missing external input. Use `--agent-runtime legacy` to select the older
+query/repair flow explicitly.
+
+The loop uses ordinary `llm.chat` calls with a single-action JSON protocol, so
+Qwen/vLLM and other OpenAI-compatible chat services do not need native tool-calling
+support. For example:
+
+```json
+{"action": "read_file", "arguments": {"path": "models.py", "start_line": 1, "end_line": 80}}
+```
+
+Action names and argument types are validated against the advertised schemas.
+`finish` and `submit_candidate` are checked by tools/controller code; an LLM's
+statement that it succeeded is not accepted as execution evidence. A prepared
+proposal returns `PROPOSAL_READY`; a repair succeeds only after the required
+full evaluation has been verified. `BLOCKED` identifies a missing prerequisite
+or exhausted budget with a stop reason and evidence.
 
 ```mermaid
 flowchart LR
-    S[Durable session: goal, facts, attempts] <--> A[One engineering agent: choose next action]
-    A <--> T[Tools: inspect, search, diagnose, patch, check]
-    T <--> X[Isolated execution environment]
-    A --> E[Experiment controller: data, budget, evaluation]
-    E --> X
+    S[Durable task, facts, notes, observations] <--> A[Engineering agent chooses one action]
+    A <--> T[Inspect, search, diagnose, configure, patch]
+    T <--> E[Experiment controller: data identity and budgets]
+    E <--> X[Checks and measured training subprocesses]
     X --> S
-    A --> B[Blocked: report missing prerequisite]
+    A --> B[Verified finish or request input]
 ```
 
-**Engineering agent.** Decide the next operation from current observations.
-Its tool surface should include `list_files`, `find_files`, `read_file`,
-`search_code`, `inspect_data`, `run_diagnostic`, `apply_patch`, `run_checks`,
-`submit_candidate`, `request_input`, and `finish`. It may inspect several times
-before editing, or choose a configuration fix without editing source. Research
-and independent hypothesis checks can be delegated when useful; they are not
-mandatory stages of every repair.
+[autonomous_loop.py](./agent/autonomous_loop.py) owns the bounded loop;
+[runtime_session.py](./agent/runtime_session.py) owns durable records;
+[engineering_agent.py](./agent/engineering_agent.py) connects the tool surface to
+[experiment_controller.py](./agent/experiment_controller.py). Inspection tools
+include `list_files`, `find_files`, `read_file`, `read_json`, `read_log`, `search_code`, `get_outline`,
+`inspect_environment`, and `inspect_data`. The agent can also use
+`run_diagnostic`, `update_config`, `apply_patch`, `run_checks`, and `update_notes`.
+Available operations depend on whether the task is preparing a proposal,
+repairing a failed run, or locating required inputs.
 
-**Execution runtime and session.** Keep an append-only event history independent
-of the model's context window. Every tool result should expose an observation ID,
-status, verified facts, evidence references, source revision, run ID and retry
-conditions. Keep facts separate from hypotheses: "this file exists" requires a
-filesystem observation; "the dataset may live in a subdirectory" is only a
-hypothesis. Store raw logs outside context, retrieve relevant portions on demand,
-and invalidate source evidence after edits. Persist the problem fingerprint and
-attempt history across candidate iterations. A changed error message is not
-evidence of progress.
+Proposal tasks use CPU diagnostics and preflight, then submit a source/config
+snapshot for the outer controller to evaluate. Repair tasks can request smoke or
+full training within their own budget. Applying a patch never implicitly imports
+the edited module; execution is an explicit diagnostic or training action.
 
-**Experiment controller.** Own the fixed dataset manifest, split identities,
-seeds, objective metric, evaluator and GPU/time budgets. Expose a measured
-`evaluate(candidate_id, budget)` operation. Each result binds source revision,
-complete configuration, data identity, archived weights and metrics. Keep raw
-data and the evaluator outside the candidate's writable workspace. V1's best-only
-selection and V2's population selection should be policies of this controller,
-not separate implementations of diagnosis or tool execution.
+Data discovery is bounded to the project and explicitly allowed roots. For
+example, `--data-root /mnt/datasets --data-root /shared/processeddata` permits
+inspection of those directories; it does not assert that a usable dataset exists
+there. The agent must observe the required split files before selecting a path.
+When initial data is missing, supplying `--data-root` enables this recovery task;
+without a search root the prerequisite check stops with the actual missing paths.
+The task instructs the agent to request input when evidence is missing or
+ambiguous. Tools verify selected inputs and do not permit rewriting split files
+or synthesizing training data.
 
-The lifecycle should distinguish `INSPECTING`, `READY`, `ACTING`, `VERIFYING`,
-`SUCCEEDED`, `FAILED`, and `BLOCKED`. `PATCH_APPLIED` is an action outcome, not a
-task outcome. Repair completion requires the original failing check to pass.
-An unavailable external input produces `BLOCKED` with exact evidence and a
-requested input; it must not silently restart under the next evolution iteration.
+### Runtime and model budgets
 
-For the observed incident, the intended behavior is:
+The following options are shared by both entry points:
 
-1. Resolve the real training cwd and configured dataset directory.
-2. Inspect required train/validation files. If a caller has explicitly provided
-   other data roots, search those bounded roots and report real matches.
-3. If one complete dataset is verified, change configuration and check it again.
-   If no dataset is found, request its actual location; do not synthesize splits
-   or change filename conventions merely to make execution pass.
-4. Run a small check before GPU training, then proceed to measured experiments.
+| Option | Default | Purpose |
+|--------|---------|---------|
+| `--agent-runtime` | `autonomous` | Select the new loop or `legacy` fallback |
+| `--agent-max-steps` | `24` | Cumulative model/action steps per engineering task |
+| `--agent-training-budget` | `3` | Training attempts per task; `0` disables training |
+| `--agent-time-budget` | `18000` | Task time budget in seconds |
+| `--agent-context-chars` | `36000` | Prompt character limit, additionally bounded by model capacity |
+| `--diagnostic-timeout` | `30` | CPU diagnostic timeout in seconds |
+| `--data-root` | None | Additional allowed data root; may be repeated |
+| `--llm-context-tokens` | `32768` | Actual context window supported by the serving backend |
+| `--llm-max-tokens` | `8192` | Maximum generated tokens per call |
 
-**Implemented incident fixes:** deterministic data-input inspection before LLM
-calls/training, `--data-dir`, a structured blocked result, terminal baseline
-failure, and journal records retaining run identity and stop reason. Existing
-transactional patches, archived checkpoints and persistent query evidence remain
-in use. The general autonomous tool loop, bounded alternative-data discovery,
-durable cross-session agent resume, and evaluator sandbox separation above are
-design targets, not completed features.
+Set the token limits to match the actual model service. Output tokens must be
+strictly below 75% of the context window under the default safety ratio, leaving
+room for the task and observations. The CLI rejects incompatible values before
+constructing an agent. For example, a service with a 16,384-token window can use
+`--llm-context-tokens 16384 --llm-max-tokens 4096`.
 
-Evaluate this redesign with task trajectories, not only unit-test counts. Cases
-must include absent data (zero patches/zero training), data in a verified alternate
-directory (configuration fix only), a tensor-shape bug (same reproducer fails
-then passes), ambiguous patches, OOM, a disconnected LLM, and a metric regression
-(exact state restoration). Compare old/new model backends against old/new runtimes
-under identical tool access and budgets. Measure resolution rate, unsupported
-claims, wasted patches, tool calls, tokens and GPU time. These experiments can
-separate model limitations from orchestration limitations; parameter count or
-passing mocked tests alone cannot establish Codex-equivalent capability.
+[start_evolve.sh](./start_evolve.sh) and [start_evolve_v2.sh](./start_evolve_v2.sh)
+select the autonomous runtime and default to a 16,384-token window with 4,096
+output tokens. `LLM_CONTEXT_TOKENS`, `LLM_MAX_TOKENS`, and `ENGINEERING_RUNTIME`
+environment variables override these script defaults. Additional arguments are
+forwarded to the Python entry point, so a small first run can use:
+
+```bash
+bash start_evolve.sh --iterations 1 --epochs 3 --batch-size 64 --smoke-epochs 1
+```
+
+Each task's time, step, and training budgets are independent. An evolution run
+creates separate proposal, smoke/repair, and full/repair tasks; the per-task
+training limit is not a limit on all GPU runs across the entire evolution.
+
+The loop retains complete observations that fit, with artifact references for
+larger results. It does not cut a source block in half to make it fit. Repeated
+identical actions/observations, lack of progress, malformed responses, missing
+model responses and exhausted budgets have explicit stopping conditions.
+`read_json` selects individual fields from saved observations; `read_log` reads
+the tail of long training logs and paginates by byte offset, so a late traceback
+does not require loading all previous epochs into the context.
+
+### Session records and resuming one task
+
+Each engineering task reports its session ID/path and observation IDs. Records
+are stored under `<log-dir>/agent_sessions/<session_id>/`: `events.jsonl` contains
+action/observation events, `artifacts/` contains complete tool results and model
+responses, and `state.json` retains notes, unresolved errors, tool/controller
+state and remaining budgets. Training logs and archived weights remain in the
+run directories referenced by those observations.
+
+After supplying a requested input, resume that engineering task with either entry
+point:
+
+```bash
+python3 run_evolve.py --project ./Recmodel \
+  --resume-agent-session ./logs/agent_sessions/session_REPLACE_WITH_ACTUAL_ID \
+  --data-root /mnt/datasets \
+  --agent-input "The processed Beauty splits are in /mnt/datasets/beauty; inspect that directory."
+```
+
+A session ID alone is resolved under the selected `--log-dir`. Resume validates
+the original project/task/mode identity and the saved source/controller state.
+It does not reset step, training or time budgets, and an unresolved mutating
+action is not replayed automatically. Already verified terminal results can be
+returned after checking that their evidence still holds. V2 also checks archived
+weight hashes, input data identity and source/configuration revisions before
+restoring a new runtime's evaluated program; older records without hashes retain
+weaker compatibility checks. The command writes `resume_result.json` inside
+the session and exits nonzero for `BLOCKED`, `INTERRUPTED`, or failure.
+
+`--resume-agent-session` resumes one engineering task only. It does not restart
+the entire evolution loop or automatically train a returned prepared candidate.
+V2's `--resume-from` instead resumes the population/evolution checkpoint; the two
+resume options cannot be combined.
+
+### Execution and protection boundaries
+
+CPU diagnostics run in a temporary source copy with GPU visibility disabled and
+a timeout. Training runs use a separate subprocess and verified run records.
+These mechanisms are **not an operating-system security sandbox**: Python code
+can still access resources available to its process. Use trusted project code
+and separate checkouts for concurrent tasks; stronger host/container isolation
+is needed for untrusted code.
+
+Patch tools protect dataset/evaluator paths and evaluation symbols. The
+experiment controller freezes dataset identity, split rules and the measured
+configuration so a candidate cannot improve its score by silently switching the
+comparison through the configuration tools. Direct file-reading/search tools
+reject held-out `*_test.txt` content. Arbitrary Python diagnostics can still read
+host files by absolute path; hiding test data from such code requires container
+or operating-system permissions. These guards catch workflow mistakes and do
+not isolate malicious Python code from the host.
+
+Offline regressions cover tool-error recovery, absent/alternate data, exact
+patches, verified completion, session recovery and budget enforcement. Resolution
+rates and GPU cost with a real model service still require measured task runs;
+passing mocked tests alone does not establish recommendation-quality gains.
 
 Public design references, consulted November 2026:
 

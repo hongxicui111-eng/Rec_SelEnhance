@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from agent.config import AgentConfig
 from agent.core import RecSelfEvolveAgent
+from agent.runtime_options import add_runtime_arguments, apply_runtime_arguments, resume_engineering_cli
 
 
 def parse_args(argv=None):
@@ -131,6 +132,7 @@ def parse_args(argv=None):
     surprise_group.add_argument("--surprise-threshold", type=float, default=0.5,
                                 help="惊喜度阈值")
 
+    add_runtime_arguments(parser)
     return parser.parse_args(argv)
 
 
@@ -192,7 +194,7 @@ def build_config(args) -> AgentConfig:
     config.num_train_subset = args.num_train_subset
     config.surprise_threshold = args.surprise_threshold
 
-    return config
+    return apply_runtime_arguments(config, args)
 
 
 def print_config(config: AgentConfig):
@@ -208,6 +210,8 @@ def print_config(config: AgentConfig):
     print(f"  GPU:        {config.gpu_id}")
     print(f"  Multi-role: {config.enable_multi_role_workflow}")
     print(f"  Iterations: {config.max_iterations}")
+    print(f"  Runtime:    {config.agent_runtime} (steps={config.agent_max_steps}, training={config.agent_training_budget})")
+    print(f"  LLM tokens: context={config.llm_max_context_tokens}, output={config.llm_max_tokens}")
     print(f"  Strategy:   {args.strategy if 'args' in dir() else 'balanced'}")
     print(f"  Log dir:    {config.log_dir}")
     print("=" * 60)
@@ -216,7 +220,11 @@ def print_config(config: AgentConfig):
 def main():
     global args
     args = parse_args()
-    config = build_config(args)
+    try:
+        config = build_config(args)
+    except ValueError as exc:
+        print(f"配置错误: {exc}", file=sys.stderr)
+        sys.exit(2)
     print_config(config)
 
     # Dry run
@@ -246,9 +254,11 @@ def main():
         sys.exit(1)
 
     # 启动进化
-    agent = RecSelfEvolveAgent(config=config)
-    agent.current_strategy = args.strategy
     try:
+        agent = RecSelfEvolveAgent(config=config)
+        agent.current_strategy = args.strategy
+        if config.agent_resume_session:
+            return resume_engineering_cli(agent)
         result = agent.evolve()
 
         # 保存结果
@@ -264,7 +274,7 @@ def main():
         with open(summary_path, "w") as f:
             json.dump(summary, f, indent=2, ensure_ascii=False)
         print(f"\n结果摘要: {summary_path}")
-        if result.get("termination_reason") in ("baseline_failed", "blocked"):
+        if result.get("termination_reason") in ("baseline_failed", "blocked", "engineering_failed"):
             failure = result.get("failure") or {}
             print(f"任务停止: {failure.get('error') or 'No verified baseline was produced'}")
             if failure.get("required_action"):
