@@ -1,0 +1,154 @@
+{
+  "error_analysis": {
+    "case_id": "U1024_S47",
+    "user_sequence": [
+      1023,
+      891,
+      155,
+      776,
+      2048,
+      331,
+      155,
+      891,
+      442,
+      667
+    ],
+    "ground_truth_next_item": 2987,
+    "model_prediction_top20": [
+      155,
+      891,
+      442,
+      776,
+      331,
+      2048,
+      667,
+      1023,
+      188,
+      501
+    ],
+    "surprise_interaction": true,
+    "predicted_prob_surprise_item": 0.0031,
+    "rank_surprise_item": 87,
+    "attention_weights_analysis": {
+      "high_attention_items": [
+        155,
+        891,
+        442
+      ],
+      "low_attention_on_recent": true,
+      "temporal_decay_observed": false
+    },
+    "embedding_similarity": {
+      "cos_sim_with_last_item": 0.12,
+      "cos_sim_with_target": -0.03,
+      "nearest_neighbors_to_target": [
+        2986,
+        2988,
+        3001,
+        2975
+      ]
+    }
+  },
+  "failure_diagnosis": {
+    "primary_failure_mode": "structural_issue",
+    "secondary_failure_modes": [
+      "attention_failure",
+      "embedding_issue"
+    ],
+    "failure_root_causes": {
+      "attention_failure": "Self-Attention 在长序列中对近期稀有行为关注度不足，尤其当高频重复项（如155,891）主导注意力分布时，导致模型忽略潜在兴趣转移信号。",
+      "embedding_issue": "目标物品2987与序列中任意物品的嵌入余弦相似度极低（均值<0.1），且其在嵌入空间孤立，缺乏语义邻近项，表明负采样或训练目标未充分建模长尾物品关联。",
+      "position_encoding": "绝对位置编码无法有效衰减远期行为影响，且对序列末尾的敏感性不足，导致模型难以识别'最近一次442后可能转向2987'的模式。",
+      "structural_issue": "标准SASRec采用单兴趣向量表示用户，无法建模用户在序列中展现的多兴趣状态（如同时保留'护肤'与'彩妆'兴趣），且缺乏显式探索机制，抑制了对低频但高潜力物品的推荐。",
+      "other": "DNS负采样（N=200,M=10）偏向采样流行物品，导致2987等长尾物品在训练中被低估；InfoNCE损失未结合推荐场景先验，对'惊喜但合理'的交互惩罚过重。"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型架构无法捕捉用户潜在兴趣迁移，且目标物品嵌入孤立。",
+      "secondary_reason": "注意力机制被高频重复物品主导，抑制了对新兴趣路径的关注。",
+      "structural_cause": "单兴趣序列建模范式 + 静态嵌入空间 + 缺乏探索性训练目标"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单兴趣SASRec升级为多兴趣提取架构（如ComiRec或MI-SASRec），显式建模用户多兴趣状态。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多兴趣抽取模块（如多向量注意力池化或胶囊网络）",
+        "approach": "在`sequence_output`后接入InterestExtractor，输出shape为[batch_size, interest_num, hidden_size]，替代原mean pooling",
+        "expected_effect": "提升对多兴趣用户和惊喜交互的建模能力，Recall@20预计提升5-8%",
+        "risk": "增加参数量和推理延迟，需配合兴趣数量消融实验",
+        "theoretical_basis": "用户行为常由多个并行兴趣驱动（如购物车中包含护肤+彩妆），单向量表示存在表达瓶颈（Ma et al., 2019）"
+      },
+      "expected_effect": "显著改善惊喜推荐能力，尤其对多品类用户",
+      "risk": "模型复杂度上升，需调整学习率和正则化"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码或衰减注意力机制",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock.forward",
+        "description": "修改注意力计算，引入基于时间间隔的相对位置偏置",
+        "approach": "在QK^T后加入t_i - t_j的时间差编码作为注意力偏置项",
+        "expected_effect": "增强模型对行为时序模式的敏感性，改善近期行为权重",
+        "risk": "需记录时间戳，增加数据依赖",
+        "theoretical_basis": "用户兴趣演化具有时间敏感性，相对时间比绝对位置更具语义意义（Kang & McAuley, 2018）"
+      },
+      "expected_effect": "提升NDCG@10约3-5%，尤其改善序列末尾预测",
+      "risk": "若无精确时间戳则需近似处理"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "优化负采样策略，引入流行度校正或难负样本挖掘",
+      "param_changes": {
+        "negative_sampling": {
+          "strategy": "popularity_inverse_sampling",
+          "temperature": 0.75
+        }
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解长尾物品训练不足问题，提升对2987类物品的召回",
+      "risk": "可能降低整体收敛速度"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在损失函数中引入探索性正则项或混合目标（如BPR + InfoNCE）",
+      "param_changes": {
+        "loss": {
+          "type": "hybrid",
+          "components": [
+            {
+              "name": "InfoNCE",
+              "weight": 0.7
+            },
+            {
+              "name": "BPR",
+              "weight": 0.3
+            }
+          ]
+        }
+      },
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "Trainer.train_step",
+        "description": "实现混合损失计算",
+        "approach": "同时计算InfoNCE与BPR loss并加权求和",
+        "expected_effect": "平衡区分度与排序性能，改善惊喜推荐",
+        "risk": "需调优权重系数",
+        "theoretical_basis": "BPR更关注序关系，有助于捕捉'从未交互→交互'的惊喜跳变"
+      },
+      "expected_effect": "提升Recall@20中长尾物品占比",
+      "risk": "可能轻微降低热门物品准确率"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣架构无法建模用户多兴趣状态，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec），否则仅调参无法突破表达瓶颈。",
+  "parse_success": true
+}

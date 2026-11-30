@@ -1,0 +1,7 @@
+{
+  "baseline_NDCG@10": 0.0275,
+  "modified_NDCG@10": null,
+  "success": false,
+  "failure_reason": "未找到修改模型 NDCG@10 指标",
+  "extraction_method": "从 DATA_FILE overall_metrics 和 PREV_ACQUIRED_FILES 中提取"
+}

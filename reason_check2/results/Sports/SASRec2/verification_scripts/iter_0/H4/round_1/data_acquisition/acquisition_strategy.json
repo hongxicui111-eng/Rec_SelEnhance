@@ -1,0 +1,57 @@
+{
+  "strategies": [
+    {
+      "data_name": "SASRec Model Checkpoint (Item Embedding Weights)",
+      "data_type": "mixed",
+      "difficulty": "medium",
+      "acquisition_steps": [
+        {
+          "step_name": "Verify Checkpoint File Integrity",
+          "description": "Check if the checkpoint file exists at the specified path and verify it is a valid PyTorch state_dict file",
+          "output": "Confirmation of file existence and format validity",
+          "dependencies": []
+        },
+        {
+          "step_name": "Reconstruct Model Architecture",
+          "description": "Initialize the SASRec model class using the provided source code (models.py, modules.py) and exact architecture parameters (item_size=12103, hidden_size=64, num_hidden_layers=2, etc.) to match the checkpoint structure",
+          "output": "Initialized model instance with correct layer dimensions",
+          "dependencies": [
+            "Model source code files",
+            "Architecture parameters"
+          ]
+        },
+        {
+          "step_name": "Load Checkpoint State Dict",
+          "description": "Load the checkpoint file using torch.load and map the state_dict to the reconstructed model using load_state_dict",
+          "output": "Model instance with weights loaded from checkpoint",
+          "dependencies": [
+            "Verify Checkpoint File Integrity",
+            "Reconstruct Model Architecture"
+          ]
+        },
+        {
+          "step_name": "Extract Item Embedding Tensor",
+          "description": "Access the item_embeddings.weight parameter from the loaded model, detach it from the computation graph and move to CPU memory",
+          "output": "Tensor of shape [12103, 64] containing item embeddings",
+          "dependencies": [
+            "Load Checkpoint State Dict"
+          ]
+        },
+        {
+          "step_name": "Serialize Embeddings for Analysis",
+          "description": "Convert the embedding tensor to a numpy array and save it to a local file (e.g., .npy or .pickle) for subsequent cosine similarity calculation",
+          "output": "Serialized file containing item embedding vectors",
+          "dependencies": [
+            "Extract Item Embedding Tensor"
+          ]
+        }
+      ],
+      "total_steps": 5,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "SASRec Model Checkpoint (Item Embedding Weights)"
+  ],
+  "estimated_total_steps": 5
+}

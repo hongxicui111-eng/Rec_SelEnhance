@@ -1,0 +1,20 @@
+{
+  "hypothesis_id": "H2",
+  "statistics": {
+    "short_sequence_count": 24,
+    "long_sequence_count": 26,
+    "short_popularity_ratio": 0.1938,
+    "long_popularity_ratio": 0.1885,
+    "short_pop_counts": 93,
+    "short_total_counts": 480,
+    "long_pop_counts": 98,
+    "long_total_counts": 520,
+    "z_statistic": 0.2125,
+    "p_value": 0.4158,
+    "conclusion": "Refute",
+    "top_100_items_count": 100,
+    "success": true
+  },
+  "interpretation": "Short sequence users (len<5, n=24) have a popularity ratio of 0.19, while long sequence users (len>=5, n=26) have 0.19. The difference is NOT statistically significant (p=0.4158, z=0.21). Conclusion: Refute.",
+  "raw_data_sample": "[{\"user_id\": 20267, \"history_ids\": [1509, 3651, 9017], \"history_text\": [\"Avid BB7 Mechanical Disc Brake | [Cycling]\", \"Scuba Dive Underwater Writing Slate, available for different size, w/ compass, and glow-in-dark | [Diving & Snorkeling]\", \"Texsport Deluxe Folding Camp Cot | [Cots & Hammocks]\"], \"target_id\": 6659, \"target_text\": \"Franklin Sports NHL Mini Hockey Goal Set of 2 | [Nets]\", \"predictions_ids\": [10093, 8981, 8966, 1743, 471, 9369, 9016, 8050, 9382, 8961, 9002, 8942, 9337, 10087, 8938,..."
+}

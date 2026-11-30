@@ -1,0 +1,55 @@
+{
+  "hypothesis_id": "H4",
+  "statistics": {
+    "mean_intra_similarity": 0.0644,
+    "mean_inter_similarity": 0.0333,
+    "similarity_difference": 0.0312,
+    "t_test_p_value": 2e-06,
+    "t_test_statistic": 4.7571,
+    "std_intra": 0.138,
+    "std_inter": 0.1379,
+    "sample_count_intra": 3987,
+    "sample_count_inter": 500,
+    "conclusion": "refute"
+  },
+  "interpretation": "组内平均相似度 (0.0644) < 0.85,组间差异 (0.0312) <= 0.1,P 值 (0.0000) < 0.01,表明 Embedding 空间语义区分度良好。",
+  "raw_data_sample": {
+    "intra_sims_sample": [
+      0.2756,
+      0.274,
+      0.1985,
+      0.2514,
+      0.2038,
+      0.3479,
+      0.2589,
+      0.2792,
+      0.2453,
+      0.075
+    ],
+    "inter_sims_sample": [
+      -0.008,
+      -0.0417,
+      0.1316,
+      -0.092,
+      0.0998,
+      0.1306,
+      0.1443,
+      -0.0215,
+      -0.0072,
+      0.2342
+    ],
+    "category_distribution": {
+      "Camping & Hiking": 2146,
+      "Airsoft, Air Guns & Slingshots": 130,
+      "Gymnastics": 3,
+      "Boxing": 47,
+      "Accessories": 516
+    },
+    "embedding_shape": [
+      12103,
+      64
+    ],
+    "valid_items_count": 11827
+  },
+  "success": true
+}

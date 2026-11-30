@@ -1,0 +1,530 @@
+# -*- coding: utf-8 -*-
+# @Time    : 2020/3/30 11:06
+# @Author  : Hui Wang
+
+import numpy as np
+import tqdm
+import random
+import time
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.optim import Adam
+
+from utils import recall_at_k, ndcg_k, get_metric, generate_scaled_fx
+
+
+
+
+class Trainer:
+    def __init__(self, model, train_dataloader,
+                 eval_dataloader,
+                 test_dataloader, args):
+
+        self.args = args
+        self.cuda_condition = True and not self.args.no_cuda
+        self.device = torch.device("cuda" if self.cuda_condition else "cpu")
+
+        self.model = model
+        if self.cuda_condition:
+            self.model.cuda()
+
+        # Setting the train and test data loader
+        self.train_dataloader = train_dataloader
+        self.eval_dataloader = eval_dataloader
+        self.test_dataloader = test_dataloader
+
+        # self.data_name = self.args.data_name
+        betas = (self.args.adam_beta1, self.args.adam_beta2)
+        self.optim = Adam(self.model.parameters(), lr=self.args.lr, betas=betas, weight_decay=self.args.weight_decay)
+
+        print("Total Parameters:", sum([p.nelement() for p in self.model.parameters()]))
+        self.criterion = nn.BCELoss()
+
+    def train(self, epoch):
+        self.current_epoch = epoch  # Ensure internal state tracks current epoch
+        self.iteration(epoch, self.train_dataloader)
+
+    def valid(self, epoch, full_sort=False):
+        self.current_epoch = epoch
+        return self.iteration(epoch, self.eval_dataloader, full_sort, train=False)
+
+    def test(self, epoch, full_sort=False):
+        self.current_epoch = epoch
+        return self.iteration(epoch, self.test_dataloader, full_sort, train=False)
+
+    def iteration(self, epoch, dataloader, full_sort=False, train=True):
+        raise NotImplementedError
+
+    # [Self_EvolveRec] Hard-Aware DNS with Softmax-Weighted Sampling
+    # [Self_EvolveRec] Mixed Negative Sampling with In-batch + DNS
+    # [Self_EvolveRec] Unified hard negative sampling for BPR with in-batch & DNS
+    def _DNS(self, batch_neg_candidates, seq_out, M, target_pos=None):
+        """
+# [Self_EvolveRec] Adaptive Hard-Aware Negative Sampling with Margin Calibration (AHNS-MC)
+        Enhanced DNS with in-batch negative integration and margin-calibrated sampling temperature.
+        Key improvements:
+        1. Dynamic temperature controlled by moving average margin (uncertainty-aware)
+        2. Margin-based adaptive sharpening of sampling distribution
+        3. Hard-aware selection via calibrated softmax to emphasize high-margin negatives
+        4. Unified in-batch + DNS for multi-level hard negative mining
+        """
+        batch_size, N = batch_neg_candidates.size()
+        device = seq_out.device
+        
+        with torch.no_grad():
+            item_emb = self.model.item_embeddings.weight
+            seq_out_exp = seq_out.unsqueeze(1)
+
+            # Get top-M from DNS candidates
+            neg_emb_dns = item_emb[batch_neg_candidates]
+            scores_dns = torch.mul(seq_out_exp, neg_emb_dns).sum(-1)
+            M_clamped = min(M, N)
+            top_scores_dns, top_indices_dns = torch.topk(scores_dns, M_clamped, dim=1)
+
+            # Always use in-batch negatives if target_pos provided (e.g., for BPR)
+            if target_pos is not None:
+                # Vectorized in-batch negative construction
+                in_batch_negs = target_pos.expand(batch_size, batch_size)  # [B, B]
+                # Mask out diagonal (self)
+                mask = ~torch.eye(batch_size, dtype=torch.bool, device=device)
+                in_batch_negs = in_batch_negs[mask].view(batch_size, batch_size - 1)  # [B, B-1]
+
+                neg_emb_ib = item_emb[in_batch_negs]
+                scores_ib = torch.mul(seq_out_exp, neg_emb_ib).sum(-1)
+
+                M_ib = min(M, scores_ib.size(1))
+                top_scores_ib, top_indices_ib = torch.topk(scores_ib, M_ib, dim=1)
+
+                combined_scores = torch.cat([top_scores_dns, top_scores_ib], dim=1)
+            else:
+                combined_scores = top_scores_dns
+
+            # [Self_EvolveRec] BPR-Guided Dynamic Sampling Temperature (BPR-DST)
+            # BPR-guided dynamic temperature: modulate exploration vs exploitation based on ranking confidence
+            base_temp = self.args.temperature
+            current_margin = getattr(self, 'avg_margin', 0.0)
+            
+            # Sigmoid-based modulation: high uncertainty (margin near 0) -> higher temp (explore)
+            #                            high confidence (large margin) -> lower temp (exploit)
+            confidence_factor = torch.sigmoid(torch.tensor(-current_margin * 10.0, device=device))  # Sharp transition around 0
+            dynamic_temp = base_temp * (0.5 + 1.5 * confidence_factor)  # Range: [0.5 * base, 2.0 * base]
+
+            # Optional: further suppress temperature if very confident to intensify hard negative mining
+            if current_margin > 0.2:
+                dynamic_temp = max(dynamic_temp * 0.7, 0.05)
+            
+            weights = F.softmax(combined_scores / dynamic_temp, dim=1)
+            cumulative_weights = weights.cumsum(dim=1)
+            rand = torch.rand(batch_size, 1, device=device)
+            selected_idx = (cumulative_weights >= rand).int().argmax(dim=1)
+
+            if target_pos is not None:
+                dns_items = batch_neg_candidates.gather(1, top_indices_dns)
+                ib_items = in_batch_negs.gather(1, top_indices_ib)
+                combined_items = torch.cat([dns_items, ib_items], dim=1)
+            else:
+                combined_items = batch_neg_candidates.gather(1, top_indices_dns)
+
+            row_indices = torch.arange(batch_size, device=device)
+            final_neg = combined_items[row_indices, selected_idx]
+            return final_neg
+    
+
+    def _random_neg_sampling(self, batch_neg_candidates, seq_out, M=None):
+        """
+        从候选负样本中随机选择一个
+        
+        Args:
+            batch_neg_candidates: 形状为 [B, N] 的负样本候选项
+            seq_out: 形状为 [B, hidden_size] 的序列输出
+            M: 不使用，保留参数以保持接口一致
+        
+        Returns:
+            形状为 [B] 的选定负样本
+        """
+        batch_size, N = batch_neg_candidates.size()
+        device = seq_out.device
+        
+        # 为每个批次随机选择一个负样本
+        selected_neg = torch.zeros(batch_size, dtype=torch.long, device=device)
+        
+        for i in range(batch_size):
+            # 获取当前序列的负样本候选项
+            neg_candidates = batch_neg_candidates[i]  # [N]
+            
+            # 随机选择一个索引
+            selected_idx = random.randint(0, N - 1)
+            selected_neg[i] = neg_candidates[selected_idx]
+        
+        return selected_neg
+        
+    def _CL_Gentle(self, rating_pred: torch.Tensor, 
+                        target_pos: torch.Tensor, 
+                        item_sequence: torch.Tensor, 
+                        top_k: int = 100) -> torch.Tensor:
+        """
+        从 sequence_output 中选出排名最高的负例（排除正例和已出现的物品），
+        然后从前100个分数高的负例中随机选一个。
+
+        :param sequence_output: [batch_size, num_items] 每个样本对所有物品的打分
+        :param target_pos: [batch_size] 当前 batch 中每个样本的正例物品下标
+        :param item_sequence: [batch_size, seq_length] 每个样本中已经出现过的物品下标
+        :param top_k: 选择前 k 个高分的负例，默认值为 100
+        :return: target_neg: [batch_size] 随机选出的负例物品下标
+        """
+        # 拷贝一份得分，避免修改原始张量
+        scores = rating_pred.clone()
+        batch_size, num_items = scores.shape
+        
+        # 构建一个与 scores 相同形状的布尔 mask
+        mask = torch.zeros_like(scores, dtype=torch.bool)
+        
+        # 将正例物品标记到 mask 里
+        mask[torch.arange(batch_size), target_pos] = True
+
+        # 将已出现过的物品也标记到 mask 里
+        for i in range(batch_size):
+            mask[i, item_sequence[i]] = True
+
+        # 对 mask 为 True 的位置赋值 -1e9，避免被选中为负例
+        scores[mask] = -1e9
+
+        # 获取每行（每个样本）前 top_k 个高分的索引
+        top_k_scores, top_k_indices = torch.topk(scores, top_k, dim=1, largest=True, sorted=False)
+
+        # 从每行的前 top_k 个负例中随机选择一个
+        random_indices = torch.randint(0, top_k, (batch_size,))
+        target_neg = top_k_indices[torch.arange(batch_size), random_indices]
+        
+        return target_neg
+
+
+
+    # length: [length_lower_bound, length_upper_bound)
+    def get_sample_scores_length(self, epoch, answers, pred_list, original_input_length, length_lower_bound, length_upper_bound):
+        pred_list = (-pred_list).argsort().argsort()[:, 0]
+        filter_pred_list = []
+        for i in range(len(original_input_length)):  # length filter
+            if length_lower_bound <= original_input_length[i] and original_input_length[i] < length_upper_bound:
+                filter_pred_list.append(pred_list[i])
+        pred_list = np.array(filter_pred_list)
+        R_5, NDCG_5, MRR_5 = get_metric(pred_list, 5)
+        R_10, NDCG_10, MRR_10 = get_metric(pred_list, 10)
+        R_20, NDCG_20, MRR_20 = get_metric(pred_list, 20)
+
+        post_fix = {
+            "Epoch": epoch,
+            "HR_5": '{:.7f}'.format(R_5), "HR_10": '{:.7f}'.format(R_10), "HR_20": '{:.7f}'.format(R_20),
+            "NDCG@5": '{:.7f}'.format(NDCG_5), "NDCG@10": '{:.7f}'.format(NDCG_10), "NDCG@20": '{:.7f}'.format(NDCG_20),
+            "MRR@5": '{:.7f}'.format(MRR_5), "MRR@10": '{:.7f}'.format(MRR_10), "MRR@20": '{:.7f}'.format(MRR_20)
+        }
+        print(str(length_lower_bound) + " " + str(post_fix))
+        with open(self.args.log_file, 'a') as f:
+            f.write(str(length_lower_bound) + " " + str(post_fix) + '\n')
+        return str(post_fix)
+
+    def get_sample_scores(self, epoch, answers, pred_list, original_input_length):
+        length_lower_bound = [0, 20, 30, 40]
+        length_upper_bound = [20, 30, 40, 51]
+        for i in range(len(length_lower_bound)):
+            self.get_sample_scores_length(epoch, answers, pred_list, original_input_length, length_lower_bound[i], length_upper_bound[i])
+        # print(post_fix)
+        # with open(self.args.log_file, 'a') as f:
+        #     f.write(str(post_fix) + '\n')
+        pred_list = (-pred_list).argsort().argsort()[:, 0]
+        # HIT_1, NDCG_1, MRR = get_metric(pred_list, 1)
+        # R_20 = recall_at_k(answers, pred_list, 20)
+        # R_50 = recall_at_k(answers, pred_list, 50)
+        R_5, NDCG_5, MRR_5 = get_metric(pred_list, 5)
+        R_10, NDCG_10, MRR_10 = get_metric(pred_list, 10)
+        R_20, NDCG_20, MRR_20 = get_metric(pred_list, 20)
+
+        post_fix = {
+            "Epoch": epoch,
+            "HR_5": '{:.7f}'.format(R_5), "HR_10": '{:.7f}'.format(R_10), "HR_20": '{:.7f}'.format(R_20),
+            "NDCG@5": '{:.7f}'.format(NDCG_5), "NDCG@10": '{:.7f}'.format(NDCG_10), "NDCG@20": '{:.7f}'.format(NDCG_20),
+            "MRR@5": '{:.7f}'.format(MRR_5), "MRR@10": '{:.7f}'.format(MRR_10), "MRR@20": '{:.7f}'.format(MRR_20)
+        }
+        return [R_5, R_10, R_20, NDCG_5, NDCG_10, NDCG_20, MRR_5, MRR_10, MRR_20], str(post_fix)
+
+    def get_full_sort_score(self, epoch, answers, pred_list):
+        recall, ndcg = [], []
+        for k in [5, 10, 15, 20]:
+            recall.append(recall_at_k(answers, pred_list, k))
+            ndcg.append(ndcg_k(answers, pred_list, k))
+        post_fix = {
+            "Epoch": epoch,
+            "HIT@5": '{:.4f}'.format(recall[0]), "NDCG@5": '{:.4f}'.format(ndcg[0]),
+            "HIT@10": '{:.4f}'.format(recall[1]), "NDCG@10": '{:.4f}'.format(ndcg[1]),
+            "HIT@20": '{:.4f}'.format(recall[3]), "NDCG@20": '{:.4f}'.format(ndcg[3])
+        }
+        print(post_fix)
+        with open(self.args.log_file, 'a') as f:
+            f.write(str(post_fix) + '\n')
+        return [recall[0], ndcg[0], recall[1], ndcg[1], recall[3], ndcg[3]], str(post_fix)
+
+    def save(self, file_name):
+        torch.save(self.model.cpu().state_dict(), file_name)
+        self.model.to(self.device)
+
+    def load(self, file_name):
+        self.model.load_state_dict(torch.load(file_name))
+
+    def cross_entropy(self,seq_out, pos_ids, neg_ids):
+        # [batch seq_len hidden_size]
+        pos_emb = self.model.item_embeddings(pos_ids)
+        neg_emb = self.model.item_embeddings(neg_ids)
+
+        # [batch hidden_size]
+        pos = pos_emb.view(-1, pos_emb.size(1))
+        neg = neg_emb.view(-1, neg_emb.size(1))
+        seq_emb = seq_out.view(-1, self.args.hidden_size)  # [batch hidden_size]
+        pos_logits = torch.sum(pos * seq_emb, -1)  # [batch]
+        neg_logits = torch.sum(neg * seq_emb, -1)
+        istarget = (pos_ids > 0).view(pos_ids.size(0)).float()  # [batch]
+        loss = torch.sum(
+            - torch.log(torch.sigmoid(pos_logits) + 1e-24) * istarget -
+            torch.log(1 - torch.sigmoid(neg_logits) + 1e-24) * istarget
+        ) / torch.sum(istarget) 
+
+        return loss
+    
+    # [Self_EvolveRec] Causal Intervention-based Denoising with Gradient Reweighting
+    def bpr_loss(self, seq_out, pos_ids, neg_ids):
+        """
+        实现BPR损失，引入因果干预式去噪机制：通过反事实梯度敏感度对样本加权，抑制易受干扰的脆弱样本影响。
+        Reflection pivot: 从对比学习转向因果推理，识别并减轻噪声样本对排序决策的非因果关联影响。
+        
+        Args:
+            seq_out: 序列输出, [batch, hidden_size]
+            pos_ids: 正样本ID, [batch]
+            neg_ids: 负样本ID, [batch]
+            
+        Returns:
+            loss: BPR损失值（因果加权）
+        """
+        pos_emb = self.model.item_embeddings(pos_ids)
+        neg_emb = self.model.item_embeddings(neg_ids)
+        
+        pos_logits = torch.sum(pos_emb * seq_out, -1)
+        neg_logits = torch.sum(neg_emb * seq_out, -1)
+        
+        istarget = (pos_ids > 0).float()
+        
+        # 原始BPR logits差
+        logit_diff = pos_logits - neg_logits
+        
+        # 因果干预：添加微小噪声 z ~ N(0, σ²) 并计算梯度敏感度
+        noise_scale = 1e-4
+        noise = torch.randn_like(seq_out) * noise_scale
+        seq_out_perturbed = seq_out.detach() + noise
+        
+        pos_logits_perturbed = torch.sum(pos_emb * seq_out_perturbed, -1)
+        neg_logits_perturbed = torch.sum(neg_emb * seq_out_perturbed, -1)
+        logit_diff_perturbed = pos_logits_perturbed - neg_logits_perturbed
+        
+        # 计算反事实变化量（敏感度）
+        sensitivity = torch.abs(logit_diff_perturbed - logit_diff)
+        
+        # 使用敏感度构建因果权重：越敏感，权重越低（视为噪声样本）
+        causal_weight = torch.exp(-sensitivity)
+        weighted_istarget = istarget * causal_weight
+        
+        # 更新全局 margin 状态（用于采样策略）
+        with torch.no_grad():
+            valid_count = torch.sum(istarget)
+            if valid_count > 0:
+                avg_batch_margin = torch.sum(logit_diff * istarget) / valid_count
+                self.avg_margin = self.margin_momentum * self.avg_margin + \
+                                (1 - self.margin_momentum) * avg_batch_margin.item()
+
+        calibrated_margin = self.args.margin * (1.0 + 0.5 * torch.tanh(torch.tensor(-self.avg_margin)))
+        
+        loss = -torch.log(torch.sigmoid(logit_diff - calibrated_margin) + 1e-24) * weighted_istarget
+        
+        # 归一化使用加权后的有效样本数
+        loss = torch.sum(loss) / (torch.sum(weighted_istarget) + 1e-8)
+        
+        return loss
+
+    def info_nce_loss(self, seq_out, pos_ids, neg_ids=None):
+        """
+        Enhanced InfoNCE loss using in-batch negatives with explicit masking of positive pairs.
+        This improves contrastive learning by ensuring positives are not treated as negatives.
+        """
+        temperature = self.args.temperature if hasattr(self.args, 'temperature') else 0.1
+
+        # [batch, hidden_size]
+        q = seq_out
+        # [batch, hidden_size]
+        k = self.model.item_embeddings(pos_ids)
+
+        # Compute similarity matrix: [batch, batch]
+        sim_matrix = torch.matmul(q, k.transpose(0, 1))
+        sim_matrix = sim_matrix / temperature
+
+        # Mask: ensure diagonal (positive pairs) are preserved, others are negatives
+        batch_size = sim_matrix.size(0)
+        mask = torch.eye(batch_size, dtype=torch.bool, device=sim_matrix.device)
+
+        # Numerator: log(sum of positive similarities) = diagonal elements
+        pos_sim = sim_matrix.masked_select(mask).view(batch_size, -1)  # [B, 1]
+
+        # Denominator: log(sum of all similarities)
+        logit_mask = torch.ones_like(sim_matrix, dtype=torch.bool)
+        logit_mask[:, :batch_size] = ~mask  # Exclude self (in-batch negatives)
+        neg_sim = sim_matrix.masked_select(logit_mask).view(batch_size, -1)  # [B, B-1]
+
+        # Compute log-sum-exp for numerical stability
+        neg_sim = torch.cat([pos_sim, neg_sim], dim=1)  # [B, B]
+        loss = -pos_sim.mean() + torch.logsumexp(neg_sim, dim=1).mean()
+
+        return loss
+
+    def _get_loss(self, *args, **kwargs):
+        # Placeholder to preserve symbol
+        return self.cross_entropy(*args, **kwargs)
+
+    def acc_metric(self, *args, **kwargs):
+        # Placeholder to preserve symbol
+        return 0.0
+
+    def predict_full(self, seq_out):
+        # [item_num hidden_size]
+        test_item_emb = self.model.item_embeddings.weight
+        # [batch hidden_size ]
+        rating_pred = torch.matmul(seq_out, test_item_emb.transpose(0, 1))
+        return rating_pred
+
+
+class FinetuneTrainer(Trainer):
+
+    def __init__(self, model,
+                 train_dataloader,
+                 eval_dataloader,
+                 test_dataloader, args):
+        super(FinetuneTrainer, self).__init__(
+            model,
+            train_dataloader,
+            eval_dataloader,
+            test_dataloader, args
+        )
+        if self.args.loss_type=="BCE":
+            self.loss = self.cross_entropy
+        elif self.args.loss_type=="BPR":
+            self.loss = self.bpr_loss
+            # Initialize BPR-specific state variables to avoid AttributeError
+            self.avg_margin = 0.0
+            self.margin_momentum = 0.9
+        elif self.args.loss_type=="InfoNCE":
+            self.loss = self.info_nce_loss
+        
+    def iteration(self, epoch, dataloader, full_sort=False, train=True):
+
+        str_code = "train" if train else "test"
+
+        # Setting the tqdm progress bar
+
+        rec_data_iter = tqdm.tqdm(enumerate(dataloader),
+                                  desc="Recommendation EP_%s:%d" % (str_code, epoch),
+                                  total=len(dataloader),
+                                  bar_format="{l_bar}{r_bar}", colour="#00ff00")
+        if train:
+            self.model.train()
+            avg_loss = 0.0
+            total_samples = 0  # Track actual processed samples for accurate averaging
+
+            for i, batch in rec_data_iter:
+                # 0. batch_data will be sent into the device(GPU or CPU)
+                batch = tuple(t.to(self.device) for t in batch)
+                user_id, input_ids, target_pos, target_neg, _, _ = batch
+                sequence_output = self.model.finetune(input_ids)[:, -1, :]
+                
+                # === Unified Hard Negative Sampling for BPR ===
+                if self.args.loss_type == "BPR":
+                    # Always use DNS with in-batch negatives when using BPR
+                    with torch.no_grad():
+                        target_neg = self._DNS(target_neg, sequence_output, self.args.M, target_pos=target_pos)
+                elif self.args.CL_type == 'Radical':
+                    if self.args.neg_sampler == "DNS":
+                        if epoch >= self.args.start_epoch:
+                            with torch.no_grad():
+                                target_neg = self._DNS(target_neg, sequence_output, self.args.M)
+                        else:
+                            with torch.no_grad():
+                                target_neg = self._random_neg_sampling(target_neg, sequence_output)
+                    elif self.args.neg_sampler == "Uniform":
+                        target_neg = target_neg
+                elif self.args.CL_type == "Gentle":
+                    _, s = generate_scaled_fx(k=self.args.K, size=200)
+                    topk = int(self.args.item_size * (1 - s[epoch]))   
+                    if topk <= int(self.args.item_size * 0.005):
+                        topk = int(self.args.item_size * 0.005)
+                    rating_pred = self.predict_full(sequence_output)
+                    with torch.no_grad():
+                        target_neg = self._CL_Gentle(rating_pred, target_pos, input_ids, topk)
+                
+                loss = self.loss(sequence_output, target_pos, target_neg) 
+                self.optim.zero_grad()
+                loss.backward()
+                
+                # Gradient clipping to stabilize training
+                torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
+                
+                self.optim.step()
+                avg_loss += loss.item()
+                total_samples += 1  # Increment sample count
+
+            # Use actual number of batches for averaging
+            avg_loss = avg_loss / total_samples if total_samples > 0 else float('inf')
+
+            post_fix = {
+                "epoch": epoch,
+                "loss": '{:.7f}'.format(avg_loss),
+                "total_batches": total_samples
+            }
+
+            if (epoch + 1) % self.args.log_freq == 0:
+                print(str(post_fix))
+
+            with open(self.args.log_file, 'a') as f:
+                f.write(str(post_fix) + '\n')
+
+        else:
+            self.model.eval()
+
+            pred_list = None
+
+            if full_sort:
+                answer_list = None
+                for i, batch in rec_data_iter:
+                    # 0. batch_data will be sent into the device(GPU or cpu)
+                    batch = tuple(t.to(self.device) for t in batch)
+                    user_ids, input_ids, target_pos, _, answers, _ = batch
+                    recommend_output = self.model.finetune(input_ids)[:, -1, :]
+
+                    # 推荐的结果
+                    rating_pred = self.predict_full(recommend_output)
+
+                    rating_pred = rating_pred.cpu().data.numpy().copy()
+                    batch_user_index = user_ids.cpu().numpy()
+                    rating_pred[self.args.train_matrix[batch_user_index].toarray() > 0] = 0
+                    # reference: https://stackoverflow.com/a/23734295, https://stackoverflow.com/a/20104162
+                    # argpartition 时间复杂度O(n)  argsort O(nlogn) 只会做
+                    # 加负号"-"表示取大的值
+                    ind = np.argpartition(rating_pred, -20)[:, -20:]
+                    # 根据返回的下标 从对应维度分别取对应的值 得到每行topk的子表
+                    arr_ind = rating_pred[np.arange(len(rating_pred))[:, None], ind]
+                    # 对子表进行排序 得到从大到小的顺序
+                    arr_ind_argsort = np.argsort(arr_ind)[np.arange(len(rating_pred)), ::-1]
+                    # 再取一次 从ind中取回 原来的下标
+                    batch_pred_list = ind[np.arange(len(rating_pred))[:, None], arr_ind_argsort]
+
+                    if i == 0:
+                        pred_list = batch_pred_list
+                        answer_list = answers.cpu().data.numpy()
+                    else:
+                        pred_list = np.append(pred_list, batch_pred_list, axis=0)
+                        answer_list = np.append(answer_list, answers.cpu().data.numpy(), axis=0)
+                return self.get_full_sort_score(epoch, answer_list, pred_list)

@@ -1,0 +1,136 @@
+{
+  "strategies": [
+    {
+      "data_name": "基线模型完整预测结果",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载模型架构",
+          "description": "从 models.py 和 modules.py 导入 SASRec 模型类，使用架构参数 (item_size=12103, hidden_size=64, num_hidden_layers=2 等) 初始化模型实例",
+          "output": "初始化的基线模型对象 (未加载权重)",
+          "dependencies": [
+            "model_file",
+            "modules_file",
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重",
+          "description": "从 checkpoint 文件加载 state_dict，使用 load_state_dict() 匹配关键层形状 (如 item_embeddings.weight [12103, 64])",
+          "output": "加载权重后的基线模型",
+          "dependencies": [
+            "checkpoint",
+            "step_1"
+          ]
+        },
+        {
+          "step_name": "准备测试数据\"",
+          "description": "从 Sports_and_Outdoors_test.txt 读取测试序列数据，解析 user_id, history_ids, target_id 等字段",
+          "output": "测试数据批次 (batch_size=1024)",
+          "dependencies": [
+            "data_dir/Sports_and_Outdoors_test.txt"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取输出",
+          "description": "对测试数据运行 model.finetune() 或 forward()，提取每个用户的预测 item_ids 列表 (top-K)",
+          "output": "完整预测结果 (user_id, history, predictions_ids, target_id)",
+          "dependencies": [
+            "step_2",
+            "step_3"
+          ]
+        }
+      ],
+      "total_steps": "4",
+      "priority": "高"
+    },
+    {
+      "data_name": "时间衰减模型完整预测结果",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载带时间衰减的模型架构",
+          "description": "从 models.py 导入 SASRec 模型类，添加时间衰减机制 (需在 attention 或 embedding 层加入时间权重)，使用相同架构参数初始化",
+          "output": "初始化的时间衰减模型对象 (未加载权重)",
+          "dependencies": [
+            "model_file",
+            "modules_file",
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重",
+          "description": "从 checkpoint 文件加载 state_dict (可能需要时间衰减训练后的 checkpoint)，匹配层形状",
+          "output": "加载权重后的时间衰减模型",
+          "dependencies": [
+            "checkpoint",
+            "step_1"
+          ]
+        },
+        {
+          "step_name": "准备测试数据",
+          "description": "从 Sports_and_Outdoors_test.txt 读取测试序列数据，与基线模型使用相同数据",
+          "output": "测试数据批次 (batch_size=1024)",
+          "dependencies": [
+            "data_dir/Sports_and_Outdoors_test.txt"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取输出",
+          "description": "对测试数据运行模型推理，提取每个用户的预测 item_ids 列表 (top-K)",
+          "output": "完整预测结果 (user_id, history, predictions_ids, target_id)",
+          "dependencies": [
+            "step_2",
+            "step_3"
+          ]
+        }
+      ],
+      "total_steps": "4",
+      "priority": "高"
+    },
+    {
+      "data_name": "HitRate@K 分层计算数据",
+      "data_type": "computed",
+      "difficulty": "medium",
+      "acquisition_steps": [
+        {
+          "step_name": "用户序列长度分类",
+          "description": "根据 prediction results 中的 history_ids 长度，将用户分为短序列 (如 len<=5) 和长序列 (如 len>5) 两组\"",
+          "output": "用户分组标签 (short_sequence_users, long_sequence_users)",
+          "dependencies": [
+            "基线模型完整预测结果",
+            "时间衰减模型完整预测结果"
+          ]
+        },
+        {
+          "step_name": "计算各组 HitRate@K",
+          "description": "对每组用户计算 HitRate@5, HitRate@10, HitRate@20 (target_id 是否在 predictions_ids 前 K 个)",
+          "output": "分层 HitRate 指标 (short_HIT@K, long_HIT@K)",
+          "dependencies": [
+            "step_1"
+          ]
+        },
+        {
+          "step_name": "计算提升幅度",
+          "description": "对比基线模型和时间衰减模型在各组的 HitRate，计算提升百分比 (时间衰减 - 基线)/基线",
+          "output": "提升幅度数据 (short_sequence_improvement, long_sequence_improvement)",
+          "dependencies": [
+            "step_2",
+            "基线模型完整预测结果",
+            "时间衰减模型完整预测结果"
+          ]
+        }
+      ],
+      "total_steps": "3",
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "基线模型完整预测结果",
+    "时间衰减模型完整预测结果",
+    "HitRate@K 分层计算数据"
+  ],
+  "estimated_total_steps": "11"
+}

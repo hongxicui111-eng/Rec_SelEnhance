@@ -1,0 +1,83 @@
+{
+  "success": true,
+  "data_name": "基线模型性能数据 (无时间衰减)",
+  "data_type": "mixed",
+  "difficulty": "medium",
+  "acquisition_steps_completed": 4,
+  "step_1_baseline_config": {
+    "has_baseline_checkpoint": true,
+    "time_decay_disabled": true,
+    "CL_type": "Unknown",
+    "start_epoch": 0,
+    "checkpoint_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt",
+    "model_file": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/models.py",
+    "project_root": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4",
+    "data_dir": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/data"
+  },
+  "step_2_model_instance": {
+    "model_type": "SASRec",
+    "checkpoint_loaded": true,
+    "checkpoint_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt",
+    "config": {
+      "item_size": 12103,
+      "hidden_size": 64,
+      "num_hidden_layers": 2,
+      "num_attention_heads": 2,
+      "max_seq_length": 50,
+      "hidden_dropout_prob": 0.5,
+      "attention_probs_dropout_prob": 0.5,
+      "hidden_act": "gelu",
+      "initializer_range": 0.02
+    },
+    "baseline_config": {
+      "has_baseline_checkpoint": true,
+      "time_decay_disabled": true,
+      "CL_type": "Unknown",
+      "start_epoch": 0,
+      "checkpoint_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt",
+      "model_file": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/models.py",
+      "project_root": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4",
+      "data_dir": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/data"
+    }
+  },
+  "step_3_metrics_dict": {
+    "HIT@5": 0.0333,
+    "HIT@10": 0.0475,
+    "HIT@20": 0.0679,
+    "NDCG@5": 0.023,
+    "NDCG@10": 0.0275,
+    "NDCG@20": 0.0327,
+    "total_users_evaluated": 19235,
+    "hit_count_5": 0,
+    "hit_count_10": 0,
+    "hit_count_20": 0
+  },
+  "step_4_grouped_metrics": {
+    "short_seq_metrics": {
+      "user_count": 0,
+      "HIT@5": 0.0,
+      "HIT@10": 0.0,
+      "HIT@20": 0.0,
+      "NDCG@5": 0.0,
+      "NDCG@10": 0.0,
+      "NDCG@20": 0.0
+    },
+    "long_seq_metrics": {
+      "user_count": 0,
+      "HIT@5": 0.0,
+      "HIT@10": 0.0,
+      "HIT@20": 0.0,
+      "NDCG@5": 0.0,
+      "NDCG@10": 0.0,
+      "NDCG@20": 0.0
+    },
+    "short_seq_definition": "history_ids length <= 5",
+    "long_seq_definition": "history_ids length > 5"
+  },
+  "data_sources": {
+    "model_info": "DATA_FILE _model_info",
+    "user_pred_results": "PREV_ACquired_FILES user_pred_results.csv",
+    "wrong_text_cases": "DATA_FILE wrong_text_cases_sample"
+  },
+  "notes": "基线模型使用现有 checkpoint,时间衰减机制状态由 CL_type 和 start_epoch 参数决定"
+}

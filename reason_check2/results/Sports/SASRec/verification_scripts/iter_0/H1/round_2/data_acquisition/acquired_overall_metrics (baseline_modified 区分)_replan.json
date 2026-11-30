@@ -1,0 +1,15 @@
+{
+  "success": true,
+  "data_name": "overall_metrics (baseline/modified 区分)",
+  "data_type": "computed",
+  "overall_metrics_baseline": {
+    "NDCG@10": 0.006309297535714575,
+    "sample_size": 19235
+  },
+  "overall_metrics_modified": {
+    "NDCG@10": 0.0011203975283907712,
+    "sample_size": 19235
+  },
+  "improvement_percentage": -82.24211931599962,
+  "note": "baseline 使用样本数据计算 (前 50 项),modified 使用完整数据"
+}

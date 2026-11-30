@@ -1,0 +1,78 @@
+{
+  "strategies": [
+    {
+      "data_name": "时间衰减位置嵌入模型逐用户预测结果",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "确认 Time-Decay 模型 checkpoint 存在性",
+          "description": "检查项目目录中是否存在 Time-Decay Position Embedding 模型的 checkpoint 文件，或确认是否需要重新训练/修改现有模型",
+          "output": "确定模型来源 (现有 checkpoint 或需修改后重新加载)",
+          "dependencies": []
+        },
+        {
+          "step_name": "加载模型架构",
+          "description": "根据 models.py 中的 SASRec 类结构，加载模型并确保架构参数与 checkpoint 一致 (item_size:12103, hidden_size:64, num_hidden_layers:2 等)",
+          "output": "初始化的模型对象",
+          "dependencies": [
+            "确认 Time-Decay 模型 checkpoint 存在性"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重",
+          "description": "使用 torch.load 加载 checkpoint 文件，通过 load_state_dict 将权重载入模型，确保 tensor 形状匹配",
+          "output": "权重加载完成的模型",
+          "dependencies": [
+            "加载模型架构"
+          ]
+        },
+        {
+          "step_name": "注册输出 hook",
+          "description": "在模型输出层注册 forward hook，捕获每个用户序列的预测分数/ logits 输出",
+          "output": "hook 注册完成，可捕获推理输出",
+          "dependencies": [
+            "加载 checkpoint 权重"
+          ]
+        },
+        {
+          "step_name": "准备测试数据",
+          "description": "从 Sports_and_Outdoors_test.txt 加载测试序列数据，按用户组织为 input_ids 格式 (max_seq_length:50)",
+          "output": "格式化测试数据批次",
+          "dependencies": []
+        },
+        {
+          "step_name": "运行推理并捕获输出",
+          "description": "对测试数据批量运行模型推理 (batch_size:1024)，通过 hook 捕获每个用户的预测分数，生成 top-N 推荐列表",
+          "output": "逐用户预测结果 (user_id, predictions_ids, scores)",
+          "dependencies": [
+            "注册输出 hook",
+            "准备测试数据"
+          ]
+        },
+        {
+          "step_name": "计算逐用户 NDCG@10",
+          "description": "对每个用户的预测结果，结合 target_id 计算 NDCG@10 指标，汇总为逐用户列表",
+          "output": "逐用户 NDCG@10 列表及平均值",
+          "dependencies": [
+            "运行推理并捕获输出"
+          ]
+        },
+        {
+          "step_name": "序列化存储结果",
+          "description": "将逐用户预测结果和 NDCG@10 指标序列化到 JSON 文件，格式与 baseline 数据一致",
+          "output": "可加载的预测结果文件",
+          "dependencies": [
+            "计算逐用户 NDCG@10"
+          ]
+        }
+      ],
+      "total_steps": 8,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "时间衰减位置嵌入模型逐用户预测结果"
+  ],
+  "estimated_total_steps": 8
+}

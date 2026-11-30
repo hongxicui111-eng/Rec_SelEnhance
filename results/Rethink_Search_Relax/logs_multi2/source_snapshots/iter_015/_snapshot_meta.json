@@ -1,0 +1,54 @@
+{
+  "iteration": 15,
+  "timestamp": "2026-05-25T18:41:46.989090",
+  "files": {
+    "models.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/models.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/models.py",
+      "size": 3414,
+      "content_hash": "876ddb4d6227"
+    },
+    "modules.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/modules.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/modules.py",
+      "size": 6448,
+      "content_hash": "d62e3285d337"
+    },
+    "trainers.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/trainers.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/trainers.py",
+      "size": 29445,
+      "content_hash": "463ef5741fa0"
+    },
+    "datasets.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/datasets.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/datasets.py",
+      "size": 3238,
+      "content_hash": "413b54b49249"
+    },
+    "utils.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/utils.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/utils.py",
+      "size": 21129,
+      "content_hash": "0c6731292cfe"
+    },
+    "error_case_extractor.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/error_case_extractor.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/error_case_extractor.py",
+      "size": 21593,
+      "content_hash": "06b0b13bc720"
+    },
+    "surprise_eval.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/surprise_eval.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/surprise_eval.py",
+      "size": 23220,
+      "content_hash": "432e1fcde944"
+    },
+    "run_finetune_full.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/Recmodel_multi/run_finetune_full.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/results/Rethink_Search_Relax/logs_multi2/source_snapshots/iter_015/run_finetune_full.py",
+      "size": 7490,
+      "content_hash": "eeee2fe6ec2f"
+    }
+  }
+}

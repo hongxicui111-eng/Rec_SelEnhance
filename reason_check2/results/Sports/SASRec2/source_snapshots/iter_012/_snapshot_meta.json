@@ -1,0 +1,54 @@
+{
+  "iteration": 12,
+  "timestamp": "2026-06-04T04:19:55.474518",
+  "files": {
+    "models.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/models.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/models.py",
+      "size": 3414,
+      "content_hash": "876ddb4d6227"
+    },
+    "modules.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/modules.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/modules.py",
+      "size": 7074,
+      "content_hash": "4a0addd51b0c"
+    },
+    "trainers.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/trainers.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/trainers.py",
+      "size": 22087,
+      "content_hash": "8d624cb53167"
+    },
+    "datasets.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/datasets.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/datasets.py",
+      "size": 3238,
+      "content_hash": "413b54b49249"
+    },
+    "utils.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/utils.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/utils.py",
+      "size": 21791,
+      "content_hash": "db80ac638867"
+    },
+    "error_case_extractor.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/error_case_extractor.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/error_case_extractor.py",
+      "size": 21593,
+      "content_hash": "06b0b13bc720"
+    },
+    "surprise_eval.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/surprise_eval.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/surprise_eval.py",
+      "size": 23220,
+      "content_hash": "432e1fcde944"
+    },
+    "run_finetune_full.py": {
+      "src_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/run_finetune_full.py",
+      "snapshot_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/source_snapshots/iter_012/run_finetune_full.py",
+      "size": 7914,
+      "content_hash": "b7ebdd3ba09e"
+    }
+  }
+}

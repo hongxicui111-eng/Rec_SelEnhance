@@ -9,12 +9,12 @@ MODEL_PATH="/share/cuihongxi/Qwen-235B-A22B-Instruct-2507"
 HOST="0.0.0.0"
 PORT="8000"
 GPU_MEMORY_UTIL="0.85"
-MAX_MODEL_LEN="16384"
+MAX_MODEL_LEN="68836"
 TENSOR_PARALLEL_SIZE="8"
 DTYPE="auto"
 
 # 日志配置
-LOG_DIR="./logs"
+LOG_DIR="/home/cuihongxi/Rec_SelEnhance/llm_logs"
 LOG_FILE="${LOG_DIR}/vllm_qwen_$(date +%Y%m%d_%H%M%S).log"
 
 # 创建日志目录

@@ -1,0 +1,1 @@
+{"data_name": "hidden_size (\u5177\u4f53\u6570\u503c)", "data_type": "mixed", "difficulty": "simple", "hidden_size": 128, "hidden_size_from_checkpoint": 128, "item_embeddings_shape": [12103, 128], "verification_passed": true, "success": true}

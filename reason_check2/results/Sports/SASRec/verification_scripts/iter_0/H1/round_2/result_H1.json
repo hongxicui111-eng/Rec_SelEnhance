@@ -1,0 +1,52 @@
+{
+  "hypothesis_id": "H1",
+  "statistics": {
+    "baseline_ndcg": 0.006309297535714575,
+    "modified_ndcg": 0.0011203975283907712,
+    "improvement_pct": -82.24211931599962,
+    "p_value": null,
+    "t_statistic": null,
+    "verdict": "refuted",
+    "data_source_used": "overall_metrics_baseline/modified",
+    "confirm_criteria_met": false,
+    "statistical_significance": false
+  },
+  "interpretation": "反驳:NDCG@10 提升了 -82.24%,未落在目标区间 [15%, 20%] 内,且性能相比基线有所下降",
+  "raw_data_sample": [
+    {
+      "data_type": "overall_metrics_comparison",
+      "baseline_ndcg": 0.006309297535714575,
+      "modified_ndcg": 0.0011203975283907712,
+      "improvement_percentage": -82.24211931599962
+    },
+    {
+      "data_type": "paired_rankings_sample",
+      "sample_size": 50,
+      "first_3_cases": [
+        {
+          "user_id": 2326,
+          "target_id": 562,
+          "baseline_rank": -1,
+          "modified_rank": -1,
+          "rank_improvement": 0
+        },
+        {
+          "user_id": 61811,
+          "target_id": 3632,
+          "baseline_rank": -1,
+          "modified_rank": -1,
+          "rank_improvement": 0
+        },
+        {
+          "user_id": 78372,
+          "target_id": 6293,
+          "baseline_rank": -1,
+          "modified_rank": -1,
+          "rank_improvement": 0
+        }
+      ]
+    }
+  ],
+  "success": true,
+  "error_log": "成功从 overall_metrics (baseline/modified 区分) 提取指标"
+}

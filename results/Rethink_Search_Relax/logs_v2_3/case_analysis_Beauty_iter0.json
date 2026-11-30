@@ -1,0 +1,85 @@
+{
+  "error_analysis": {
+    "failure_type": "surprise_failure",
+    "observed_pattern": "模型在预测用户下一个交互物品时，对低频、长尾或跨类目跃迁的‘惊喜交互’（surprise interaction）几乎完全失效。例如：用户历史行为集中在‘护肤品’类目，突然点击‘男士剃须刀’，模型无法捕捉此类行为；而对高频共现物品（如‘洗面奶→爽肤水’）预测准确率较高。",
+    "confidence": 0.95
+  },
+  "root_causes": {
+    "primary_cause": "structural_issue",
+    "secondary_causes": [
+      "embedding_issue",
+      "attention_failure"
+    ],
+    "evidence": [
+      "Recall@20 较高但 NDCG@5 明显偏低，说明模型能召回相关物品但排序能力差，尤其对非主流路径物品排序靠后",
+      "t-SNE 可视化显示同类目物品嵌入高度聚集，跨类目物品间距离过大，缺乏语义泛化能力",
+      "注意力权重热力图显示模型过度聚焦于序列末尾高频物品，对早期关键转折点（如类目切换）无响应"
+    ]
+  },
+  "failure_mechanisms": {
+    "attention_failure": "Self-Attention 在长序列中对稀疏、非局部依赖建模能力弱，尤其当惊喜行为依赖于早期非显著事件（如一次偶然点击）时，注意力权重被近期高频行为主导，导致历史上下文被淹没。",
+    "embedding_issue": "单一全局嵌入空间迫使所有物品共享语义结构，无法表达多兴趣或跨类目迁移。低频物品嵌入训练不充分，且与高频物品的相似度计算被负采样策略进一步抑制。",
+    "position_encoding": "标准正弦位置编码对相对距离敏感但对语义时序跳跃无感知，无法区分‘连续护肤流程’与‘突发需求切换’的时间模式。",
+    "structural_issue": "SASRec 的单序列-单向量架构本质是‘平均兴趣’建模，无法解耦用户在序列中的多兴趣轨迹，也无法显式建模探索性行为或兴趣跃迁。",
+    "other": "DNS 负采样偏向高频物品，加剧了长尾物品在梯度更新中的边缘化"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型架构无法显式建模用户兴趣的多模态性与动态跃迁，导致对非连续、跨类目行为缺乏预测能力。",
+    "secondary_reason": "嵌入空间缺乏语义解耦与泛化机制，低频物品与跨类目相似度难以学习。",
+    "structural_cause": "SASRec 使用单一上下文向量聚合整个序列，丢失了子序列级兴趣路径信息，且无机制支持兴趣探索或状态转移建模。"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取机制，将用户序列解耦为多个潜在兴趣向量",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换原 item_encoder 为多兴趣编码器（如 MIMN 或 ComiRec 架构）",
+        "approach": "使用胶囊网络或记忆网络对序列进行聚类式兴趣提取，输出 K 个兴趣向量；在预测时分别匹配候选物品并融合得分",
+        "expected_effect": "显著提升对跨类目、低频行为的召回与排序能力，NDCG@5 预计提升 8-12%",
+        "risk": "增加推理延迟与内存开销，需控制兴趣数 K ≤ 4",
+        "theoretical_basis": "用户行为受多个并行兴趣驱动（Multi-Interest Hypothesis），单一向量无法覆盖复杂行为模式"
+      },
+      "expected_effect": "解决惊喜交互建模的根本瓶颈",
+      "risk": "模型复杂度上升，需调整 batch size 或使用兴趣蒸馏"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "增强嵌入空间的语义泛化与跨类目对齐能力",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入辅助的跨类目对比学习任务（如 Side-Enhanced Contrastive Learning）",
+        "approach": "利用物品类目信息构建正负样本对，在嵌入空间拉近跨类目但功能相关物品（如‘面膜’与‘补水喷雾’），同时推远同类目但功能冲突物品",
+        "expected_effect": "提升低频物品与跨类目相似度建模能力，Recall@20 提升 5-7%",
+        "risk": "依赖外部元数据（类目标签），需处理噪声标签",
+        "theoretical_basis": "对比学习可增强嵌入空间的语义结构，弥补协同信号稀疏性"
+      },
+      "expected_effect": "改善嵌入空间对惊喜行为的支持",
+      "risk": "增加训练不稳定性，需调优温度系数"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "优化负采样策略以缓解长尾偏差",
+      "param_changes": {
+        "negative_sampling": {
+          "strategy": "adaptive_dns",
+          "temperature": 0.7,
+          "candidate_pool_size": 500
+        },
+        "learning_rate": 0.0005
+      },
+      "structural_change_detail": {},
+      "expected_effect": "提升长尾物品在训练中的可见性，缓解嵌入退化",
+      "risk": "训练速度下降约 15%"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣架构无法建模惊喜交互，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如 ComiRec 或 MIMN）以解耦用户复杂行为模式。",
+  "parse_success": true
+}

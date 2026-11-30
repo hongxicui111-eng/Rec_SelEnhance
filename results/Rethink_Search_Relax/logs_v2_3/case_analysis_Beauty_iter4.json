@@ -1,0 +1,101 @@
+{
+  "error_analysis": {
+    "failure_patterns": [
+      {
+        "pattern": "模型对长尾物品的预测概率极低，即使用户近期有明确交互行为",
+        "frequency": "高",
+        "example_case": "用户历史序列包含一个低频但近期频繁出现的美妆工具（如'粉刺针'），但模型在预测时完全忽略该物品，Top-20推荐中无任何长尾品类"
+      },
+      {
+        "pattern": "对用户兴趣突变（如节日礼品类临时兴趣）无响应",
+        "frequency": "中高",
+        "example_case": "用户在双11前连续点击多个礼盒装商品，但后续推荐仍以日常护肤为主，未捕捉短期意图漂移"
+      },
+      {
+        "pattern": "序列中重复出现的物品被过度强化，导致推荐多样性下降",
+        "frequency": "中",
+        "example_case": "用户多次回购同一款面膜，模型将该物品持续推至Top-3，抑制了新品探索"
+      }
+    ],
+    "failure_mechanisms": {
+      "attention_failure": true,
+      "embedding_issue": true,
+      "position_encoding": true,
+      "structural_issue": true,
+      "other": false
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型缺乏对稀疏交互的敏感性，长尾物品嵌入训练不足导致语义空间偏移",
+      "secondary_reason": "位置编码衰减过快，远距离但关键的近期行为被低估",
+      "structural_cause": "单向自注意力+点积预测结构无法区分主流偏好与偶然兴趣，且缺乏显式多兴趣解耦机制"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取模块（如MIMN或ComiRec中的多向量兴趣编码），显式建模用户并行兴趣",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "增加MultiInterestExtractor模块，并修改forward输出为多兴趣向量",
+        "approach": "在sequence_output后接入Additive Attention或Capsule Network生成K个兴趣向量，替代原单一[CLS]表示",
+        "expected_effect": "显著提升对惊喜交互和兴趣突变的捕捉能力，Recall@10预计提升5-8%",
+        "risk": "增加模型复杂度，需调整batch内负采样策略避免兴趣向量 Collapse",
+        "theoretical_basis": "用户行为由多个潜在意图驱动（如‘囤货’、‘尝新’、‘送礼’），单向量表示存在表达瓶颈"
+      },
+      "expected_effect": "解决结构性多兴趣建模缺失问题",
+      "risk": "训练不稳定性增加"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码（Relative Timestamp Encoding）",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock.forward",
+        "description": "修改位置嵌入注入方式，使用基于时间戳差值的相对位置编码",
+        "approach": "引入timestamp embedding层，计算相邻item间时间差，映射为相对位置信号并融入Attention权重",
+        "expected_effect": "增强对用户行为节奏变化的感知，改善节日/周期性购买的预测",
+        "risk": "需额外时间戳数据预处理，可能过拟合稀疏时间模式",
+        "theoretical_basis": "用户兴趣演化是非线性的，固定衰减的位置编码无法反映真实行为动力学"
+      },
+      "expected_effect": "提升对时序动态的建模精度",
+      "risk": "依赖高质量时间戳数据"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在负采样中引入流行度校正（Popularity-based Sampling）并增加长尾物品曝光",
+      "param_changes": {
+        "negative_sampling_strategy": "popularity_weighted",
+        "dns_M": 20,
+        "dns_N": 500
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解嵌入空间的马太效应，提升长尾物品区分度",
+      "risk": "可能降低整体NDCG@K，但提升多样性与惊喜度"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在预测层引入门控机制，动态融合长期偏好与短期突变信号",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "分离短序列（last 5 items）与长序列表征，通过Gating Network融合",
+        "approach": "使用GRU或Transformer编码短序列，与主干网络输出通过sigmoid gate加权合并",
+        "expected_effect": "增强对兴趣漂移的响应速度",
+        "risk": "增加推理延迟",
+        "theoretical_basis": "用户决策常由‘系统1’（直觉/冲动）与‘系统2’（理性/习惯）共同驱动"
+      },
+      "expected_effect": "改善对突发性行为的预测",
+      "risk": "需精细调参避免短序列噪声干扰"
+    }
+  ],
+  "summary": "当前模型最大的问题是**架构层面无法建模用户的多兴趣并行性与动态演化**，最关键的改进方向是进行结构修改，引入多兴趣提取模块（如ComiRec）以突破单向量表示的表达瓶颈。",
+  "parse_success": true
+}

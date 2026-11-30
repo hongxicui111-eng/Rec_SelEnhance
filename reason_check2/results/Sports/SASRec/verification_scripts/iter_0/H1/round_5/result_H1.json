@@ -1,0 +1,7 @@
+{
+  "hypothesis_id": "H1",
+  "statistics": {},
+  "interpretation": "样本数量不足 (n=0),无法进行统计检验",
+  "raw_data_sample": [],
+  "verification_status": "failed"
+}

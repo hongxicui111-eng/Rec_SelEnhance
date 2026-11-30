@@ -1,0 +1,97 @@
+{
+  "failure_analysis": {
+    "common_failure_scenarios": [
+      "用户行为序列较短（<5）时，模型难以学习有效表征",
+      "用户兴趣发生突变（如从美妆转向工具类商品）时，预测滞后",
+      "高频热门物品主导注意力权重，稀疏长尾物品难以被激活",
+      "用户存在多兴趣并行（如同时关注护肤和彩妆），但模型输出单一偏好向量",
+      "序列中出现低频但关键转折物品（如‘孕妇可用’标签产品），模型未充分响应"
+    ],
+    "failure_type_distribution": {
+      "attention_failure": "Self-Attention 在长序列中对远距离弱相关项过度关注，且缺乏局部敏感性；在短序列中注意力分布过于均匀，缺乏聚焦能力",
+      "embedding_issue": "物品嵌入空间存在严重马太效应，热门物品嵌入向量主导方向，导致冷门但相关物品相似度被低估",
+      "position_encoding": "标准正弦位置编码无法建模非线性时间衰减，近期行为与中期行为区分度不足；且对间隔时间无感知（如连续点击 vs 隔周点击）",
+      "structural_issue": "单塔Transformer架构强制将多兴趣压缩为单一上下文向量，无法建模用户并行兴趣；缺乏显式对比学习信号增强嵌入判别性",
+      "other": "负采样策略DNS偏向热门物品，加剧长尾物品训练不足"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型无法识别低频高信息量物品作为兴趣转折点",
+      "secondary_reason": "位置编码对行为间隔时间不敏感，导致关键转折行为权重偏低",
+      "structural_cause": "标准Transformer块缺乏门控机制与时间衰减建模，无法动态调整历史行为影响力"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取架构（如ComiRec或MIMN）替代单一序列编码器",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换item_encoder为多兴趣编码模块",
+        "approach": "集成ComiRec-SA（Set Attention-based Multi-Interest Extraction）模块，使用多个可学习兴趣向量通过Attention从历史序列中提取不同兴趣片段",
+        "expected_effect": "显著提升对多兴趣用户的召回能力，尤其改善Recall@20指标",
+        "risk": "增加参数量约30%，需调整batch size或梯度裁剪",
+        "theoretical_basis": "Multi-Interest Network with Dynamic Routing (CIKM 2019)"
+      },
+      "expected_effect": "解决多兴趣建模瓶颈，提升长尾物品和惊喜交互预测能力",
+      "risk": "训练稳定性下降风险，需配合warmup和更小学习率"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "增强位置编码以支持时间间隔建模",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "修改位置嵌入层以接受时间间隔输入",
+        "approach": "将原始位置索引替换为基于时间差的可学习嵌入：新增时间差分嵌入层，输入为相邻行为的时间间隔（离散化），与位置嵌入相加",
+        "expected_effect": "提升对行为时序模式的敏感性，改善近期关键行为的权重分配",
+        "risk": "需数据预处理提供时间戳信息，否则无法实施",
+        "theoretical_basis": "Time-Aware Recommender Systems (TIST 2014), PLATO (KDD 2021)"
+      },
+      "expected_effect": "显著改善惊喜交互预测准确率",
+      "risk": "依赖时间戳数据完整性"
+    },
+    {
+      "priority": 3,
+      "action_type": "structure_change",
+      "description": "在Item Embedding层后引入门控融合机制（Gating Network）",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "在sequence_emb后加入GRU-like更新门控",
+        "approach": "添加一个更新门u = sigmoid(W_g * [E_t; P_t])，控制每个位置embedding的保留比例：E'_t = u ⊗ E_t + (1-u) ⊗ E_{t-1}",
+        "expected_effect": "增强序列局部连续性的建模能力，缓解注意力分散问题",
+        "risk": "轻微增加计算开销",
+        "theoretical_basis": "GRU, RepeatNet (SIGIR 2018)"
+      },
+      "expected_effect": "改善短序列和兴趣突变场景下的表现",
+      "risk": "可能过度平滑突变信号"
+    },
+    {
+      "priority": 4,
+      "action_type": "data_change",
+      "description": "改进负采样策略以缓解马太效应",
+      "param_changes": {
+        "negative_sampling": "adaptive_sampling"
+      },
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSNegativeSampler.sample",
+        "description": "实现基于流行度校正的负采样",
+        "approach": "采用Inverse Frequency Sampling：P(i) ∝ 1 / (pop_i ^ β)，β=0.75，避免高频物品过度参与训练",
+        "expected_effect": "提升长尾物品的推荐机会，改善NDCG@K",
+        "risk": "收敛速度可能减慢",
+        "theoretical_basis": "Item Popularity Bias in Recommendation (WWW 2018)"
+      },
+      "expected_effect": "缓解嵌入空间偏移，提升多样性",
+      "risk": "需重新调参学习率"
+    }
+  ],
+  "summary": "当前模型最大的问题是单塔Transformer架构无法建模用户多兴趣，最关键的改进方向是结构修改：引入多兴趣提取机制（如ComiRec），否则仅调参无法突破性能瓶颈",
+  "parse_success": true
+}

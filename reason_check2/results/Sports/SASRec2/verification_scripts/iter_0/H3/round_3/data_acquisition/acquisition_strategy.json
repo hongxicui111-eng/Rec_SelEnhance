@@ -1,0 +1,72 @@
+{
+  "strategies": [
+    {
+      "data_name": "predictions_top10",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载模型架构",
+          "description": "根据 _model_info 中的架构参数 (item_size=12103, hidden_size=64, num_hidden_layers=2 等) 初始化 SASRec 模型，确保与 checkpoint 的 tensor 形状匹配",
+          "output": "初始化的模型对象 (未加载权重)",
+          "dependencies": [
+            "_model_info",
+            "models.py",
+            "modules.py"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重",
+          "description": "从 checkpoint 路径加载 state_dict 并加载到模型中，验证关键层形状是否匹配 (如 item_embeddings.weight: [12103, 64])",
+          "output": "加载完权重的可推理模型",
+          "dependencies": [
+            "step_1",
+            "checkpoint 文件路径"
+          ]
+        },
+        {
+          "step_name": "加载测试数据",
+          "description": "从 Sports_and_Outdoors_test.txt 读取测试序列数据，解析为 (user_id, history_ids, target_id) 格式",
+          "output": "测试数据集 (用户序列列表)",
+          "dependencies": [
+            "data_dir 路径",
+            "测试数据文件"
+          ]
+        },
+        {
+          "step_name": "批量推理运行",
+          "description": "将测试数据按 batch_size=1024 分批，输入模型进行前向传播，获取每个序列的 item 评分 logits",
+          "output": "每个测试用例的 item 评分向量",
+          "dependencies": [
+            "step_2",
+            "step_3",
+            "gpu_id=5"
+          ]
+        },
+        {
+          "step_name": "提取 Top-10 预测",
+          "description": "对每个评分向量使用 torch.topk 获取分数最高的 10 个 item ID，排除 history 中已交互的物品",
+          "output": "predictions_top10 列表 (user_id, predictions_ids)",
+          "dependencies": [
+            "step_4"
+          ]
+        },
+        {
+          "step_name": "关联物品元数据",
+          "description": "将 predictions_ids 与 item_text_map 关联，获取每个预测物品的 Level-3 Category 信息用于后续假设验证",
+          "output": "predictions_top10 完整数据 (含物品类别)",
+          "dependencies": [
+            "step_5",
+            "item_text_map"
+          ]
+        }
+      ],
+      "total_steps": 6,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "predictions_top10"
+  ],
+  "estimated_total_steps": 6
+}

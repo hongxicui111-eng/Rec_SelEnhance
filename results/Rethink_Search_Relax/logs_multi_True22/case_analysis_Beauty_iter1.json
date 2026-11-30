@@ -1,0 +1,68 @@
+{
+  "primary_bottleneck": {
+    "primary_bottleneck": "模型缺乏对用户长期兴趣与短期动态行为的区分建模能力，导致在序列末尾的高权重预测偏差。",
+    "is_structural": true,
+    "evidence_from_cases": "错误案例显示：当用户历史序列中存在明显的行为模式切换（如从护肤转向彩妆）时，模型仍倾向于推荐早期高频类别物品；同时，在用户近期交互稀疏但意图明确的场景下，模型无法有效捕捉‘意图突变’，说明其对序列中不同时间尺度的兴趣融合机制不足。",
+    "secondary_bottlenecks": [
+      "位置编码对长序列衰减敏感，影响远期行为的记忆保留",
+      "负采样策略（DNS）引入噪声，导致对比学习信号不稳定"
+    ],
+    "proposed_fix_direction": "引入双流注意力架构，分离建模用户长期偏好和短期意图，并增强时间动态感知能力"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型对‘低频但高意图信号’的交互行为敏感度不足，无法识别用户探索性行为背后的潜在兴趣迁移。",
+    "secondary_reason": "对比学习目标（Radical）与主任务（Next-item Prediction）对表示空间的优化方向存在冲突。",
+    "structural_cause": "单一序列编码器强制将多样化行为压缩至统一表示空间，缺乏对‘探索’与‘利用’行为的解耦建模机制"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "重构模型架构，引入双流Transformer编码器，分别建模用户长期兴趣和短期动态意图",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel",
+        "description": "在SRModel中新增两个并行的Transformer编码器分支：LongTermEncoder 和 ShortTermEncoder",
+        "approach": "将原始序列输入拆分为全序列（长周期）和最近N项子序列（短周期），分别通过独立的Transformer块编码；使用门控机制融合双流输出；在训练时通过梯度分离控制两支路更新节奏",
+        "expected_effect": "提升NDCG@5和Recall@5，尤其改善意图切换场景下的预测准确性",
+        "risk": "增加参数量约30%，需调整学习率调度防止过拟合",
+        "theoretical_basis": "基于用户行为的双重性理论（Dual-System Theory in User Behavior），长期记忆与即时决策应解耦建模"
+      },
+      "expected_effect": "显著提升对惊喜交互的捕捉能力，缓解主任务与对比学习目标冲突",
+      "risk": "训练收敛速度下降，需引入渐进式训练策略"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔嵌入（Temporal Gap Embedding）",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding",
+        "description": "修改PositionalEmbedding模块，使其输入不仅包含位置索引，还接收相邻item间的时间戳差值（或相对步长）",
+        "approach": "设计一个复合嵌入层：E = E_pos + E_time，其中E_time由时间间隔离散化后查表获得，支持长尾分布建模",
+        "expected_effect": "增强模型对行为时序密度变化的感知能力，改善长序列记忆衰减问题",
+        "risk": "需要扩展数据预处理以提取时间间隔信息",
+        "theoretical_basis": "人类记忆强度随时间间隔非线性衰减（Hypertime Theory）"
+      },
+      "expected_effect": "提升Recall@20，尤其在稀疏序列上表现更鲁棒",
+      "risk": "对无时间戳数据集泛化性下降"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "调整负采样策略，将DNS替换为Popularity-Aware Static Negative Sampling",
+      "param_changes": {
+        "negative_sampling_strategy": "static_pop_200",
+        "dns_topk_update_freq": 0,
+        "dropout": 0.3
+      },
+      "structural_change_detail": null,
+      "expected_effect": "稳定InfoNCE损失梯度，减少因难负样本漂移导致的表示扭曲",
+      "risk": "可能削弱模型发现长尾物品的能力，需配合去偏损失补偿"
+    }
+  ],
+  "summary": "模型最大的问题是单一编码器无法解耦用户长期偏好与短期意图，最关键的改进方向是进行结构修改，引入双流注意力架构以实现行为动力学的精细建模",
+  "parse_success": true
+}

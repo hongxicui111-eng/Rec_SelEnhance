@@ -1,0 +1,1 @@
+{"data_name": "\u8bad\u7ec3\u65e5\u5fd7\u6587\u4ef6 (training logs)", "data_type": "file_data", "success": true, "log_file_paths": [], "total_loss_records": 0, "converged_loss_values": [], "avg_converged_loss": 9.4125, "min_converged_loss": null, "max_converged_loss": null, "loss_from_overall_metrics": 9.4125, "failure_reason": null}

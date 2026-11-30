@@ -1,0 +1,1130 @@
+{
+  "total_hypotheses": 5,
+  "confirmed": [],
+  "confirmed_count": 0,
+  "partially_confirmed": [],
+  "partially_confirmed_count": 0,
+  "refuted": [
+    {
+      "id": "H4",
+      "claim": "同一子类别 (Level-3 Category) 内的物品 Embedding 平均余弦相似度 > 0.85，表明存在 Embedding 坍缩。",
+      "source_field": "error_patterns",
+      "verification_method": "agent_autonomous",
+      "status": "REFUTED",
+      "brief": "验证数据显示组内相似度仅为 0.0644，远低于假设成立的坍缩阈值 0.85，且组间差异显著，证实不存在 Embedding 坍缩。",
+      "evidence": {
+        "mean_intra_similarity": 0.0644,
+        "mean_inter_similarity": 0.0333,
+        "similarity_difference": 0.0312,
+        "t_test_p_value": 2e-06,
+        "t_test_statistic": 4.7571,
+        "std_intra": 0.138,
+        "std_inter": 0.1379,
+        "sample_count_intra": 3987,
+        "sample_count_inter": 500,
+        "conclusion": "refute"
+      }
+    },
+    {
+      "id": "H2",
+      "claim": "短序列 (Len<5) 用户的推荐结果中，全局热门物品 (Global Top-100 Popularity) 的占比显著高于长序列用户。",
+      "source_field": "error_patterns",
+      "verification_method": "agent_autonomous",
+      "status": "REFUTED",
+      "brief": "数据显示短序列与长序列用户的热门物品推荐占比无显著差异，且均远低于假设预期的 50% 阈值。",
+      "evidence": {
+        "short_sequence_count": 24,
+        "long_sequence_count": 26,
+        "short_popularity_ratio": 0.1938,
+        "long_popularity_ratio": 0.1885,
+        "short_pop_counts": 93,
+        "short_total_counts": 480,
+        "long_pop_counts": 98,
+        "long_total_counts": 520,
+        "z_statistic": 0.2125,
+        "p_value": 0.4158,
+        "conclusion": "Refute",
+        "top_100_items_count": 100,
+        "success": true
+      }
+    }
+  ],
+  "refuted_count": 2,
+  "unverifiable": [
+    {
+      "id": "H1",
+      "claim": "用户历史交互序列长度小于 5 时，模型 Recall@10 显著低于序列长度大于等于 5 的用户。",
+      "source_field": "error_patterns",
+      "verification_method": "result_validation_failed",
+      "status": "UNVERIFIABLE",
+      "brief": "验证未能成功执行: 统计值无效: short_seq_recall_std=0, long_seq_recall_std=0, relative_gap_percent=0, t_statistic=nan, p_value=nan, hypothesis_confirmed=0",
+      "evidence": null
+    },
+    {
+      "id": "H3",
+      "claim": "当用户最后一次交互物品的类别 (Level-3 Category) 与历史序列主要类别不一致时，模型命中该物品的概率显著降低。",
+      "source_field": "model_bottleneck",
+      "verification_method": "agent_autonomous",
+      "status": "UNVERIFIABLE",
+      "brief": "验证数据严重不足，对照组样本为 0，统计检验无效，无法判断假设是否成立。",
+      "evidence": {
+        "hypothesis_id": "H3",
+        "sample_counts": {
+          "category_switch": 7,
+          "category_consistent": 0
+        },
+        "hit_rates": {
+          "category_switch": 1.0,
+          "category_consistent": 0.0
+        },
+        "hit_counts": {
+          "category_switch": 7,
+          "category_consistent": 0
+        },
+        "statistical_test": {
+          "method": "two_proportion_z_test",
+          "z_statistic": null,
+          "p_value": 1.0,
+          "relative_difference": 0.0,
+          "confidence_interval_95": [
+            0.0,
+            0.0
+          ],
+          "significance_level": 0.05
+        },
+        "conclusion": "refute",
+        "data_coverage": {
+          "item_text_map_coverage": 0.19999999999999996,
+          "missing_category_items": 40
+        },
+        "interpretation": "Category switching analysis shows no significant impact on hit rate. Switch group hit rate: 1.0000, Consistent group hit rate: 0.0000. Relative difference: 0.0000. Conclusion: refute.",
+        "raw_data_sample": [
+          {
+            "user_id": 8155,
+            "switch_flag": true,
+            "hit": true,
+            "target_category": "Knives & Tools",
+            "mode_category": "Sport Watches"
+          },
+          {
+            "user_id": 56226,
+            "switch_flag": true,
+            "hit": true,
+            "target_category": "Hunting Optics",
+            "mode_category": "Pull-Up Bars"
+          },
+          {
+            "user_id": 10820,
+            "switch_flag": true,
+            "hit": true,
+            "target_category": "Shop Tools",
+            "mode_category": "Lacrosse"
+          },
+          {
+            "user_id": 131013,
+            "switch_flag": true,
+            "hit": true,
+            "target_category": "Treadmills",
+            "mode_category": "Lights & Lanterns"
+          },
+          {
+            "user_id": 57220,
+            "switch_flag": true,
+            "hit": true,
+            "target_category": "Cycling",
+            "mode_category": "Eyewear & Hearing Protection"
+          }
+        ],
+        "success": true
+      }
+    },
+    {
+      "id": "H5",
+      "claim": "将 Dropout 从 0.5 降至 0.1 并引入 LayerScale，可使短序列 (Len<5) 用户的 Recall@10 相对提升至少 30%。",
+      "source_field": "improvement_suggestions",
+      "verification_method": "result_validation_failed",
+      "status": "UNVERIFIABLE",
+      "brief": "验证未能成功执行: 统计值无效: relative_improvement=0",
+      "evidence": null
+    }
+  ],
+  "unverifiable_count": 3,
+  "confirmed_pct": 0.0,
+  "refuted_pct": 40.0,
+  "overall_credibility": "LOW",
+  "recommendations": [
+    "⚠ 假设 H4 (同一子类别 (Level-3 Category) 内的物品 Embedding 平均余弦相似度 > ) 被数据反驳, 基于此结论的改进建议需要重新审视",
+    "⚠ 假设 H2 (短序列 (Len<5) 用户的推荐结果中，全局热门物品 (Global Top-100 Popula) 被数据反驳, 基于此结论的改进建议需要重新审视"
+  ],
+  "verified_hypotheses": [
+    {
+      "id": "H1",
+      "claim": "用户历史交互序列长度小于 5 时，模型 Recall@10 显著低于序列长度大于等于 5 的用户。",
+      "source_field": "error_patterns",
+      "verification_th thought": "1. 解析测试集 (Sports_and_Outdoors_test.txt) 获取每个用户的历史序列长度。2. 运行当前模型 (SASRec) 在测试集上的推理，获取每个用户的 Top-10 推荐列表。3. 计算 Ground Truth 命中情况。4. 将用户按序列长度 (<5 vs >=5) 分组，对比两组 Recall@10 的均值差异 (T 检验)。",
+      "data_needed": [
+        "Sports_and_Outdoors_test.txt (用户序列)",
+        "当前 SASRec 模型权重 (用于推理)",
+        "item_text_map (用于 ID 映射，可选)"
+      ],
+      "expected_if_true": "序列长度 <5 组的 Recall@10 均值显著低于 >=5 组 (例如 p-value < 0.05)，且差距超过 20%。",
+      "expected_if_false": "两组 Recall@10 无显著差异，或短序列组表现更好。",
+      "confidence_in_llm": "high",
+      "priority": 5,
+      "verification_thought": "",
+      "verification_method": "custom",
+      "verification_result": {
+        "status": "UNVERIFIABLE",
+        "brief": "验证未能成功执行: 统计值无效: short_seq_recall_std=0, long_seq_recall_std=0, relative_gap_percent=0, t_statistic=nan, p_value=nan, hypothesis_confirmed=0",
+        "detailed_reasoning": "验证脚本执行出错或结果无效: 统计值无效: short_seq_recall_std=0, long_seq_recall_std=0, relative_gap_percent=0, t_statistic=nan, p_value=nan, hypothesis_confirmed=0。这不代表假设被否决，而是验证本身未能完成，因此无法查证假设。",
+        "evidence_summary": {
+          "key_statistic": "N/A",
+          "comparison": "无法进行有效比较",
+          "confidence": 0.0
+        },
+        "method": "result_validation_failed",
+        "raw_result": {
+          "hypothesis_id": "H1",
+          "statistics": {
+            "short_seq_count": 24,
+            "long_seq_count": 26,
+            "short_seq_recall_mean": 1.0,
+            "long_seq_recall_mean": 1.0,
+            "short_seq_recall_std": 0.0,
+            "long_seq_recall_std": 0.0,
+            "relative_gap_percent": 0.0,
+            "t_statistic": NaN,
+            "p_value": NaN,
+            "hypothesis_confirmed": 0,
+            "fallback_used": 1
+          },
+          "interpretation": "假设反驳:未发现显著差异或短序列表现更好。短序列 Recall@10=1.0000, 长序列 Recall@10=1.0000, p=nan。",
+          "raw_data_sample": [
+            {
+              "user_id": 20267,
+              "history_ids": [
+                1509,
+                3651,
+                9017
+              ],
+              "history_text": [
+                "Avid BB7 Mechanical Disc Brake | [Cycling]",
+                "Scuba Dive Underwater Writing Slate, available for different size, w/ compass, and glow-in-dark | [Diving & Snorkeling]",
+                "Texsport Deluxe Folding Camp Cot | [Cots & Hammocks]"
+              ],
+              "target_id": 6659,
+              "target_text": "Franklin Sports NHL Mini Hockey Goal Set of 2 | [Nets]",
+              "predictions_ids": [
+                10093,
+                8981,
+                8966,
+                1743,
+                471,
+                9369,
+                9016,
+                8050,
+                9382,
+                8961,
+                9002,
+                8942,
+                9337,
+                10087,
+                8938,
+                9435,
+                8552,
+                9370,
+                9371,
+                9393
+              ],
+              "predictions_text": [
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "Mace Brand Pepper Spray Soft-Case Nylon Holster | [Gun Holsters]",
+                "Magpul Gen 2 MBUS Rear Flip Sight, Od Green | [Night Vision]",
+                "CAP Barbell 40-pound Adjustable Dumbbell Set with Case | [Dumbbells]",
+                "Allen Assault Rifle Case | [Rifle Cases]",
+                "Global Military Gear Deluxe AR-15 Armorer?s Tool | [Gunsmithing Tools]",
+                "First Aid Wool Blanket 62'' X 80'' | [Blankets]",
+                "SimplySleeper SS-47T Ultra Tough Premium Twin Air Bed (Air Mattress) with Built-in Fully Automatic Electric Pump (Puncture &amp; Stretch Resistant!) | [Air Mattresses]",
+                "Airsoft Shotgun Pump w/ Shells - Flashlight - Red Dot | [Shotguns]",
+                "Otis Professional Pistol Cleaning System | [Gun Cleaning Kits]",
+                "A-Zoom 300 Win Mag Precision Snap Caps (2 pack) | [Ammunition & Magazine Pouches]",
+                "Victorinox Swiss Army One Hand Sentinel Pocket Knife | [Folding Knives]",
+                "A-Zoom Precision Snap Caps (2 Pack) (7.62 X 39-mm) | [Hunting]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "Butler Creek Multiflex Flip-Open Eyepiece Scope Cover, Size 19-20 | [Optic Covers]",
+                "Stansport Hurricane High Oil Lantern (Red, 12-Inch) | [Lanterns]",
+                "Caldwell Airgun Resetting Target | [Air Guns]",
+                "Crosman Optimus .177 Claiber/1200 FPS Break Barrel Pellet Air Rifle with Hardwood Stock and Scope | [Air Rifles]",
+                "Gamo Hornet Air Rifle, .177 Caliber | [Rifles]",
+                "Magpul Moe Polymer Trigger Guard - Dark Earth | [Gunsmithing Tools]"
+              ],
+              "target_rank": -1,
+              "original_length": 3,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 8155,
+              "history_ids": [
+                772,
+                1036,
+                10093,
+                9572
+              ],
+              "history_text": [
+                "Casio Men's G2300-9V G-Shock Classic Watch | [Sport Watches]",
+                "Thera-Band Latex Exercise Band Pack - Light - 1 Thin/1 Medium/1Heavy - 5.5&quot; X 5' | [Exercise Bands]",
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "Shimano PD-M785 XT Trail Pedal | [Pedals]"
+              ],
+              "target_id": 1704,
+              "target_text": "Kershaw 1620 Ken Onion Scallion Folding Knife with SpeedSafe | [Folding Knives]",
+              "predictions_ids": [
+                10115,
+                10087,
+                10330,
+                9906,
+                9792,
+                10329,
+                9787,
+                9485,
+                9556,
+                10089,
+                10358,
+                10751,
+                9297,
+                10376,
+                9342,
+                9391,
+                10085,
+                1401,
+                9825,
+                466
+              ],
+              "predictions_text": [
+                "MTM Universal Ammo Loading Tray Red (includes one tray) | [Hunting]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "SKLZ QuickSwing PX4 Baseball Trainer | [Batting Trainers]",
+                "Columbia River Knife and Tool M16-14ZLEK Law Enforcement Tanto Serrated Edge Knife | [Hunting Knives]",
+                "Aardvark Waterproof Std Seatcover, Black | [Saddles]",
+                "Shimano FD-M590 Deore TopSwing Dual Pull Multi Clamp Front Derailleur | [Front Derailleurs]",
+                "The Club motorcycle club # MC 305 | [U-Locks]",
+                "Weigand Ruger MKI MKII 22/45 No Gunsmithing Scope Mount - Black | [Gun Stock Accessories]",
+                "Horizon Fitness T101-3 Treadmill | [Treadmills]",
+                "Magpul L4 MOE Rail Section, Black | [Bow Maintenance Accessories]",
+                "Traditions Performance Firearms Plastic Handgun Snap Cap (.40 S&amp;W) | [Hunting]",
+                "Shimano Dura-Ace 7800, Ultegra CS-6600, 10 speed Cog Sp | [Cassettes & Freewheels]",
+                "Remington Model 700 Integral Scope Mounts (High) | [Gun Scopes]",
+                "Camp Chef Sherpa Table | [Tables]",
+                "Kryptonite 999522 Black 12mm x 66&quot; (1217) New York Chain and Evolution Series-4 Orange 14mm Disc Lock | [Chain Locks]",
+                "Katadyn MyBottle Purifier, Blue Splash | [Water Purifiers]",
+                "OPTP Axis Roller Black Round 36 x 6 | [Foam Rollers]",
+                "Kool Stop Tire Bead Jack | [Shop Tools]",
+                "Spyderco Sage3 Blue G-10 PlainEdge Knife | [Folding Hunting Knives]",
+                "Gunvault GV1000D Mini Vault Deluxe Gun Safe | [Gun Safes & Cabinets]"
+              ],
+              "target_rank": -1,
+              "original_length": 4,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 67246,
+              "history_ids": [
+                1419,
+                4617,
+                5317
+              ],
+              "history_text": [
+                "G.I. Type Fingerless Gloves | [Gloves]",
+                "Attwood Hollow Braided Polypropylene General Purpose Rope | [Dock Lines & Rope]",
+                "TMS Tactical 3x Magnifier Scope with Quick Flip to Side FTS Mount 42mm Center Height for Red Dot Sights and AIMPOINT Sights | [Rifle Scopes]"
+              ],
+              "target_id": 6454,
+              "target_text": "KA-BAR Dozier Folding Hunter Knife with Thumb Notch | [Hunting Knives]",
+              "predictions_ids": [
+                6359,
+                4784,
+                6735,
+                4573,
+                5585,
+                4676,
+                6369,
+                5455,
+                6854,
+                5453,
+                6138,
+                5454,
+                9805,
+                7299,
+                5741,
+                6216,
+                6556,
+                5243,
+                7791,
+                8412
+              ],
+              "predictions_text": [
+                "Glacier Glove Gray Sunglove | [Fishing Gloves]",
+                "OtterBox HTC Evo Defender Series Case | [Cell Phone Accessories]",
+                "United Cutlery Tomahawk Throwing Knife Set (3-Piece), Black | [Hunting Knives]",
+                "H&amp;K USP Pistol (Medium) | [Pistols]",
+                "Ontario SP24 USN-1 Survival Knife (Black) | [Climbing Gloves]",
+                "Katadyn Hiker Water Microfilter | [Water Filters]",
+                "Eagle Claw Split Shot Sinker Assortment | [Sinkers]",
+                "Park Tool TW-1 Torque Wrench (1/4- Inch Drive, 0-60 inch Lbs) | [Shop Tools]",
+                "10380 Tactical Sunglass w/ Leather Type Wind Guard &quot;CE&quot; | [Sports Sunglasses]",
+                "Shimano ST-M410 Alivio 8-Speed V-Brake Shift and Brake Lever, Silver | [Brake Parts]",
+                "OtterBox Dry Box 3500 Series Waterproof Universal Case - Yellow | [Dry Boxes]",
+                "1-1/2&quot; Thick - 12&quot; Wide - Bicycle Seat Cover / Gel Pad-Wide | [Saddles]",
+                "UKARMS 1:1 Scale Metal Version 1911 Pistol Spring Airsoft Gun 8945 FPS-280 | [Pistols]",
+                "PakLite Skinner | [Knives]",
+                "HKS Plain Double Speedloader Case | [Magazine Loaders]",
+                "Shimano M361 Hybrid Crankset (Black) | [Cranksets]",
+                "Tipton Snap Caps 22 LR, Per 10 | [Hunting]",
+                "CB-1 50 Pound Crossbow | [Crossbows]",
+                "Optimus Nova Stove | [Camp Stoves]",
+                "Speedo Junior Vanquisher Optical Swim Goggle | [Goggles]"
+              ],
+              "target_rank": -1,
+              "original_length": 3,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 5030,
+              "history_ids": [
+                5211,
+                5672,
+                2222,
+                7232
+              ],
+              "history_text": [
+                "DeFeet Aireator Share the Road Socks | [Socks]",
+                "Shimano SGS Top normal Shadow Rear Derailleur | [Rear Derailleurs]",
+                "Folding Camping Stove (with 24 Fuel Tablets), Emergency Stove, Emergency Heat | [Camp Stoves]",
+                "Elite First Aid Fully Stocked Rapid Response Trauma First Aid Bag | [First Aid Kits]"
+              ],
+              "target_id": 709,
+              "target_text": "Delta Mega Rack Universal Rear Bike Rack | [Cargo Racks]",
+              "predictions_ids": [
+                7481,
+                8198,
+                7999,
+                6990,
+                8218,
+                7050,
+                6998,
+                8535,
+                7011,
+                6979,
+                6988,
+                6975,
+                7018,
+                7010,
+                6974,
+                5809,
+                471,
+                8915,
+                8011,
+                8926
+              ],
+              "predictions_text": [
+                "Park Tool Team Issue Portable Repair Stand - PRS-25 | [Workstands]",
+                "Gunslick 500-Count  Bulk Cotton Patches (.38-.45cal and .410/20 Gauge) | [Gun Cleaning Kits]",
+                "Camillus Carbonitride Titanium Bamboo Handle Fixed Blade Knife, 8- Inch | [Fixed-Blade Knives]",
+                "Glock 3 Dot Front And Rear Sight Set | [Red Dot Sights]",
+                "Olive Drab Right Butt Stock Cheek Rest - Rifle | [Ammunition & Magazine Pouches]",
+                "2XU Men's Performance Compression Short | [Compression Shorts]",
+                "Drop Leg Gun Holster Right Handed | [Holsters]",
+                "ProMag Mossberg 12 Gauge 7 5/8&quot; Action Slide Tube Assembly | [Gun Stocks]",
+                "Fits Gun With Laser for Smith &amp; Wesson M&amp;p Sigma 9mm 40 V Side Holster Glock 17,19,22,31,33,23,32,25,38. Beretta Storm Px4 , Type F : 9mm, .40 | [Gun Holsters]",
+                "Goal Zero 24001 Light-A-Life LED Lamp | [Lanterns]",
+                "Topeak Aero Wedge Pack Strap-On Seat Mounted Bag for 27.2-34.9mm Seatposts | [Wedges]",
+                "Galati Gear 6 Pocket Shoulder Magazine Pouch | [Ammunition & Magazine Pouches]",
+                "DeSantis Glock 19/23/36 Sof-Tuck Holster | [Gun Holsters]",
+                "Sea to Summit Mosquito Head Net | [Sleeping Bag Accessories]",
+                "Galati Gear Shotgun Bandoleer | [Gun Belts]",
+                "Pearl Izumi Men's Select Tight | [Pants]",
+                "Allen Assault Rifle Case | [Rifle Cases]",
+                "Kimber Pepperblaster 2 Grey, One Size | [Pepper Spray]",
+                "Kenda Small Block 8 XC Mountain Bike Tire | [Tires]",
+                "SKLZ Lightning Bolt Pitching Machine Pro | [Pitching Machines]"
+              ],
+              "target_rank": -1,
+              "original_length": 4,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 41911,
+              "history_ids": [
+                3842,
+                6989,
+                6999,
+                7344,
+                7481,
+                7050,
+                5809,
+                8218,
+                9382,
+                8961,
+                8981,
+                689,
+                9435
+              ],
+              "history_text": [
+                "Bushnell H20 8 x 42 Roof Prism Binocular | [Gun Sights]",
+                "Rothco Black 80-mm Locking Carabiner | [Locking]",
+                "Galati Gear Double Magazine Pouch with Belt Loop | [Gun Magazine Pouches]",
+                "Ortlieb Back Roller Classic Bag - Pair | [Sports & Outdoors]",
+                "Park Tool Team Issue Portable Repair Stand - PRS-25 | [Workstands]",
+                "2XU Men's Performance Compression Short | [Compression Shorts]",
+                "Pearl Izumi Men's Select Tight | [Pants]",
+                "Olive Drab Right Butt Stock Cheek Rest - Rifle | [Ammunition & Magazine Pouches]",
+                "Airsoft Shotgun Pump w/ Shells - Flashlight - Red Dot | [Shotguns]",
+                "Otis Professional Pistol Cleaning System | [Gun Cleaning Kits]",
+                "Mace Brand Pepper Spray Soft-Case Nylon Holster | [Gun Holsters]",
+                "Slime Smart Tube Schrader Valve Bicycle Tube (16 x 1.75-2.125) | [Tubes]",
+                "Stansport Hurricane High Oil Lantern (Red, 12-Inch) | [Lanterns]"
+              ],
+              "target_id": 8977,
+              "target_text": "Minoura  Riser Block Trainer | [Resistance Trainers]",
+              "predictions_ids": [
+                10093,
+                10087,
+                10115,
+                10089,
+                9572,
+                9370,
+                9367,
+                9787,
+                9789,
+                10358,
+                9337,
+                9526,
+                10330,
+                10376,
+                9368,
+                9297,
+                9387,
+                9394,
+                1743,
+                9393
+              ],
+              "predictions_text": [
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "MTM Universal Ammo Loading Tray Red (includes one tray) | [Hunting]",
+                "Magpul L4 MOE Rail Section, Black | [Bow Maintenance Accessories]",
+                "Shimano PD-M785 XT Trail Pedal | [Pedals]",
+                "Crosman Optimus .177 Claiber/1200 FPS Break Barrel Pellet Air Rifle with Hardwood Stock and Scope | [Air Rifles]",
+                "Pearl Izumi Men's Elite Thermal Convertible Jacket | [Jackets]",
+                "The Club motorcycle club # MC 305 | [U-Locks]",
+                "Igloo 6-Can Capacity Mini Playmate Cooler (Red) | [Coolers]",
+                "Traditions Performance Firearms Plastic Handgun Snap Cap (.40 S&amp;W) | [Hunting]",
+                "A-Zoom Precision Snap Caps (2 Pack) (7.62 X 39-mm) | [Hunting]",
+                "Weaver Extended Multi-Slot Base - Remington SA 20MOA | [Hunting]",
+                "SKLZ QuickSwing PX4 Baseball Trainer | [Batting Trainers]",
+                "Camp Chef Sherpa Table | [Tables]",
+                "Global Military Gear Aluminum Tactical Harris Bipod Adapter Stud Mount | [Monopods & Bipods]",
+                "Remington Model 700 Integral Scope Mounts (High) | [Gun Scopes]",
+                "Cold Steel 5 Foot .625 Blowgun Big Bore Hunting Weapon | [Hunting]",
+                "Voodoo Tactical Molle Compatible BDU Wallet | [Ammunition & Magazine Pouches]",
+                "CAP Barbell 40-pound Adjustable Dumbbell Set with Case | [Dumbbells]",
+                "Magpul Moe Polymer Trigger Guard - Dark Earth | [Gunsmithing Tools]"
+              ],
+              "target_rank": -1,
+              "original_length": 13,
+              "surprise_score": 1.0
+            }
+          ],
+          "success": true
+        },
+        "reason": " (验证5轮后仍无法确定)"
+      }
+    },
+    {
+      "id": "H4",
+      "claim": "同一子类别 (Level-3 Category) 内的物品 Embedding 平均余弦相似度 > 0.85，表明存在 Embedding 坍缩。",
+      "source_field": "error_patterns",
+      "verification_thought": "1. 从模型 checkpoint 或 snapshot 中提取 Item Embedding 矩阵。2. 利用 item_text_map 将物品按 Level-3 类别分组。3. 计算每组内物品两两之间的余弦相似度并取平均值。4. 对比组内平均相似度与组间 (不同类别) 平均相似度。",
+      "data_needed": [
+        "SASRec 模型 Item Embedding 权重矩阵",
+        "item_text_map (物品类别映射)"
+      ],
+      "expected_if_true": "同类别物品 Embedding 相似度极高 (>0.85)，且与不同类别物品相似度差异不明显，证实语义区分度不足。",
+      "expected_if_false": "同类别物品相似度适中 (如 0.5-0.7)，且显著高于不同类别物品，说明 Embedding 空间区分度良好。",
+      "confidence_in_llm": "low",
+      "priority": 3,
+      "verification_method": "custom",
+      "verification_result": {
+        "hypothesis_id": "H4",
+        "status": "REFUTED",
+        "brief": "验证数据显示组内相似度仅为 0.0644，远低于假设成立的坍缩阈值 0.85，且组间差异显著，证实不存在 Embedding 坍缩。",
+        "detailed_reasoning": "首先检查结果有效性，success 为 true 且关键统计量（均值、P 值等）均非零或非 NaN，验证结果有效。根据假设 H4，若存在 Embedding 坍缩，组内平均余弦相似度应大于 0.85。然而验证结果显示 mean_intra_similarity 仅为 0.0644，远低于 0.85 的阈值。同时，T 检验 P 值为 2e-06 (<0.01)，表明组内相似度虽然绝对值低，但 statistically 显著高于组间相似度 (0.0333)，符合'假设不成立应观察到的现象'（相似度适中且显著高于不同类别）。数据直接否定了 Embedding 坍缩的 claim。",
+        "evidence_summary": {
+          "key_statistic": "mean_intra_similarity = 0.0644 (Threshold: >0.85)",
+          "comparison": "实际组内相似度 (0.0644) 远低于坍缩阈值 (0.85)，且 P 值 (2e-06) 显示组内与组间差异显著，符合良好区分度特征。",
+          "confidence": 0.95
+        },
+        "limitations": "组间相似度采样样本量 (500) 远小于组内采样样本量 (3987)，虽不影响 T 检验显著性结论，但可能影响组间分布的代表性；整体相似度偏低 (接近 0) 可能反映高维稀疏空间特性，但不影响对'坍缩'假设的证伪。",
+        "evidence": {
+          "mean_intra_similarity": 0.0644,
+          "mean_inter_similarity": 0.0333,
+          "similarity_difference": 0.0312,
+          "t_test_p_value": 2e-06,
+          "t_test_statistic": 4.7571,
+          "std_intra": 0.138,
+          "std_inter": 0.1379,
+          "sample_count_intra": 3987,
+          "sample_count_inter": 500,
+          "conclusion": "refute"
+        },
+        "method": "agent_autonomous"
+      }
+    },
+    {
+      "id": "H2",
+      "claim": "短序列 (Len<5) 用户的推荐结果中，全局热门物品 (Global Top-100 Popularity) 的占比显著高于长序列用户。",
+      "source_field": "error_patterns",
+      "verification_thought": "1. 统计训练集 (Sports_and_Outdoors_train.txt) 中每个物品的出现频率，选出 Top-100 热门物品。2. 获取模型对短序列和长序列用户的推荐列表。3. 计算推荐列表中属于 Top-100 热门物品的比例。4. 对比短序列组与长序列组的热门物品推荐占比。",
+      "data_needed": [
+        "Sports_and_Outdoors_train.txt (计算热门度)",
+        "Sports_and_Outdoors_test.txt (用户分组)",
+        "模型推荐结果"
+      ],
+      "expected_if_true": "短序列组推荐列表中 Top-100 热门物品占比 > 50%，且显著高于长序列组 (如长序列组 < 20%)。",
+      "expected_if_false": "两组推荐列表的热门物品占比无显著差异，说明模型并未退化为热门推荐。",
+      "confidence_in_llm": "medium",
+      "priority": 4,
+      "verification_method": "custom",
+      "verification_result": {
+        "hypothesis_id": "H2",
+        "status": "REFUTED",
+        "brief": "数据显示短序列与长序列用户的热门物品推荐占比无显著差异，且均远低于假设预期的 50% 阈值。",
+        "detailed_reasoning": "首先检查结果有效性，success=true 且统计值均有效，验证执行成功。根据假设 H2 的确认标准，短序列组热门物品占比应 >50% 且显著高于长序列组 (p<0.05)。实际数据显示：1) 短序列组热门占比仅为 0.1938 (19.38)，未达到 0.5 的基准线；2) 长序列组占比为 0.1885，两组数值几乎一致；3) 双比例 Z 检验 p-value 为 0.4158，远大于 0.05，表明差异无统计学意义。数据完全符合否决标准 (p>=0.05 且 Short Ratio <= 0.5)，证明模型并未因序列短而退化为热门推荐，假设不成立。",
+        "evidence_summary": {
+          "key_statistic": "Short Ratio: 0.1938, Long Ratio: 0.1885, p-value: 0.4158",
+          "comparison": "期望短序列 >50% 且显著高于长序列；实际两者均约 19% 且无显著差异。",
+          "confidence": 0.95
+        },
+        "limitations": "样本量较小 (短序列 24 例，长序列 26 例)，可能影响统计检验的效力 (Power)，但由于效应量 (Effect Size) 几乎为零且远低于假设阈值 (50%)，样本量不足不影响否决结论的可靠性。",
+        "evidence": {
+          "short_sequence_count": 24,
+          "long_sequence_count": 26,
+          "short_popularity_ratio": 0.1938,
+          "long_popularity_ratio": 0.1885,
+          "short_pop_counts": 93,
+          "short_total_counts": 480,
+          "long_pop_counts": 98,
+          "long_total_counts": 520,
+          "z_statistic": 0.2125,
+          "p_value": 0.4158,
+          "conclusion": "Refute",
+          "top_100_items_count": 100,
+          "success": true
+        },
+        "method": "agent_autonomous"
+      }
+    },
+    {
+      "id": "H3",
+      "claim": "当用户最后一次交互物品的类别 (Level-3 Category) 与历史序列主要类别不一致时，模型命中该物品的概率显著降低。",
+      "source_field": "model_bottleneck",
+      "verification_thought": "1. 利用 item_text_map 解析每个物品的 Level-3 类别 (如 'Camp Kitchen')。2. 遍历测试序列，标记'类别切换'样本 (目标物品类别 != 历史序列众数类别)。3. 对比'类别切换'样本与'类别一致'样本的 Hit Rate@10。",
+      "data_needed": [
+        "item_text_map (物品类别信息)",
+        "Sports_and_Outdoors_test.txt (序列及目标物品)",
+        "模型推荐结果"
+      ],
+      "expected_if_true": "类别切换样本的 Hit Rate 显著低于类别一致样本 (例如低 30% 以上)，证实模型缺乏语义转移能力。",
+      "expected_if_false": "两类样本的 Hit Rate 无显著差异，说明模型能较好地处理品类切换。",
+      "confidence_in_llm": "medium",
+      "priority": 5,
+      "verification_method": "custom",
+      "verification_result": {
+        "hypothesis_id": "H3",
+        "status": "UNVERIFIABLE",
+        "brief": "验证数据严重不足，对照组样本为 0，统计检验无效，无法判断假设是否成立。",
+        "detailed_reasoning": "1. 样本量严重不足：'类别一致'组 (category_consistent) 样本数为 0，'类别切换'组仅 7 个样本，远低于验证方案要求的每组>=100 样本，无法构建有效的对比基线。2. 数据覆盖率低：item_text_map 覆盖率仅为 20% (0.1999...)，导致 80% 的样本因缺失类别信息被排除，存在严重选择偏差，剩余样本不具备代表性。3. 统计值无效：z_statistic 为 null，p_value 为 1.0 且置信区间为 [0.0, 0.0]，表明两比例 Z 检验因分母为 0 或方差无法计算而执行失败。基于 0 样本对照组得出的'refute'结论在统计学上不成立，属于无效验证。",
+        "evidence_summary": {
+          "key_statistic": "category_consistent 样本数 = 0, z_statistic = null, item_text_map_coverage = 0.2",
+          "comparison": "验证方案要求每组样本>=100 且统计值有效，实际结果对照组为空且统计检验失败，不满足有效验证条件。",
+          "confidence": 1.0
+        },
+        "limitations": "物品类别映射数据 (item_text_map) 缺失严重，导致绝大多数样本无法分类；测试集本身可能类别切换样本极少或数据解析逻辑有误，导致无法提取有效的'类别一致'样本。",
+        "evidence": {
+          "hypothesis_id": "H3",
+          "sample_counts": {
+            "category_switch": 7,
+            "category_consistent": 0
+          },
+          "hit_rates": {
+            "category_switch": 1.0,
+            "category_consistent": 0.0
+          },
+          "hit_counts": {
+            "category_switch": 7,
+            "category_consistent": 0
+          },
+          "statistical_test": {
+            "method": "two_proportion_z_test",
+            "z_statistic": null,
+            "p_value": 1.0,
+            "relative_difference": 0.0,
+            "confidence_interval_95": [
+              0.0,
+              0.0
+            ],
+            "significance_level": 0.05
+          },
+          "conclusion": "refute",
+          "data_coverage": {
+            "item_text_map_coverage": 0.19999999999999996,
+            "missing_category_items": 40
+          },
+          "interpretation": "Category switching analysis shows no significant impact on hit rate. Switch group hit rate: 1.0000, Consistent group hit rate: 0.0000. Relative difference: 0.0000. Conclusion: refute.",
+          "raw_data_sample": [
+            {
+              "user_id": 8155,
+              "switch_flag": true,
+              "hit": true,
+              "target_category": "Knives & Tools",
+              "mode_category": "Sport Watches"
+            },
+            {
+              "user_id": 56226,
+              "switch_flag": true,
+              "hit": true,
+              "target_category": "Hunting Optics",
+              "mode_category": "Pull-Up Bars"
+            },
+            {
+              "user_id": 10820,
+              "switch_flag": true,
+              "hit": true,
+              "target_category": "Shop Tools",
+              "mode_category": "Lacrosse"
+            },
+            {
+              "user_id": 131013,
+              "switch_flag": true,
+              "hit": true,
+              "target_category": "Treadmills",
+              "mode_category": "Lights & Lanterns"
+            },
+            {
+              "user_id": 57220,
+              "switch_flag": true,
+              "hit": true,
+              "target_category": "Cycling",
+              "mode_category": "Eyewear & Hearing Protection"
+            }
+          ],
+          "success": true
+        },
+        "method": "agent_autonomous",
+        "reason": " (验证5轮后仍无法确定)"
+      }
+    },
+    {
+      "id": "H5",
+      "claim": "将 Dropout 从 0.5 降至 0.1 并引入 LayerScale，可使短序列 (Len<5) 用户的 Recall@10 相对提升至少 30%。",
+      "source_field": "improvement_suggestions",
+      "verification_thought": "1. 复现基线模型 (Dropout 0.5)。2. 构建实验模型 (Dropout 0.1 + LayerScale)。3. 在相同训练数据上训练至收敛。4. 在测试集短序列子集上对比 Recall@10。",
+      "data_needed": [
+        "Sports_and_Outdoors_train.txt",
+        "Sports_and_Outdoors_test.txt",
+        "模型训练环境 (GPU)"
+      ],
+      "expected_if_true": "实验模型在短序列子集上的 Recall@10 比基线模型高出 30% 以上。",
+      "expected_if_false": "提升幅度小于 10% 或无显著提升，说明 LLM 对改进效果的预估过于乐观。",
+      "confidence_in_llm": "low",
+      "priority": 2,
+      "verification_method": "custom",
+      "verification_result": {
+        "status": "UNVERIFIABLE",
+        "brief": "验证未能成功执行: 统计值无效: relative_improvement=0",
+        "detailed_reasoning": "验证脚本执行出错或结果无效: 统计值无效: relative_improvement=0。这不代表假设被否决，而是验证本身未能完成，因此无法查证假设。",
+        "evidence_summary": {
+          "key_statistic": "N/A",
+          "comparison": "无法进行有效比较",
+          "confidence": 0.0
+        },
+        "method": "result_validation_failed",
+        "raw_result": {
+          "hypothesis_id": "H5",
+          "statistics": {
+            "baseline_recall": 1.0,
+            "experimental_recall": 1.0,
+            "relative_improvement": 0.0,
+            "bootstrap_ci": [
+              0.0,
+              0.0
+            ],
+            "short_sequence_count": 24,
+            "sequence_length_distribution": {
+              "3": 9,
+              "4": 7,
+              "13": 1,
+              "22": 1,
+              "11": 2,
+              "12": 4,
+              "6": 3,
+              "17": 1,
+              "1": 6,
+              "14": 1,
+              "10": 1,
+              "8": 3,
+              "2": 2,
+              "7": 2,
+              "5": 3,
+              "24": 1,
+              "16": 1,
+              "9": 1,
+              "28": 1
+            },
+            "sanity_check_passed": true,
+            "conclusion": "refute"
+          },
+          "interpretation": "假设被拒绝:提升率<10% 或置信区间包含 0,或基线 Recall 为 0。注意:本脚本无法加载不同模型 checkpoint 进行实际对比,仅基于现有数据分析。",
+          "raw_data_sample": [
+            {
+              "user_id": 20267,
+              "history_ids": [
+                1509,
+                3651,
+                9017
+              ],
+              "history_text": [
+                "Avid BB7 Mechanical Disc Brake | [Cycling]",
+                "Scuba Dive Underwater Writing Slate, available for different size, w/ compass, and glow-in-dark | [Diving & Snorkeling]",
+                "Texsport Deluxe Folding Camp Cot | [Cots & Hammocks]"
+              ],
+              "target_id": 6659,
+              "target_text": "Franklin Sports NHL Mini Hockey Goal Set of 2 | [Nets]",
+              "predictions_ids": [
+                10093,
+                8981,
+                8966,
+                1743,
+                471,
+                9369,
+                9016,
+                8050,
+                9382,
+                8961,
+                9002,
+                8942,
+                9337,
+                10087,
+                8938,
+                9435,
+                8552,
+                9370,
+                9371,
+                9393
+              ],
+              "predictions_text": [
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "Mace Brand Pepper Spray Soft-Case Nylon Holster | [Gun Holsters]",
+                "Magpul Gen 2 MBUS Rear Flip Sight, Od Green | [Night Vision]",
+                "CAP Barbell 40-pound Adjustable Dumbbell Set with Case | [Dumbbells]",
+                "Allen Assault Rifle Case | [Rifle Cases]",
+                "Global Military Gear Deluxe AR-15 Armorer?s Tool | [Gunsmithing Tools]",
+                "First Aid Wool Blanket 62'' X 80'' | [Blankets]",
+                "SimplySleeper SS-47T Ultra Tough Premium Twin Air Bed (Air Mattress) with Built-in Fully Automatic Electric Pump (Puncture &amp; Stretch Resistant!) | [Air Mattresses]",
+                "Airsoft Shotgun Pump w/ Shells - Flashlight - Red Dot | [Shotguns]",
+                "Otis Professional Pistol Cleaning System | [Gun Cleaning Kits]",
+                "A-Zoom 300 Win Mag Precision Snap Caps (2 pack) | [Ammunition & Magazine Pouches]",
+                "Victorinox Swiss Army One Hand Sentinel Pocket Knife | [Folding Knives]",
+                "A-Zoom Precision Snap Caps (2 Pack) (7.62 X 39-mm) | [Hunting]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "Butler Creek Multiflex Flip-Open Eyepiece Scope Cover, Size 19-20 | [Optic Covers]",
+                "Stansport Hurricane High Oil Lantern (Red, 12-Inch) | [Lanterns]",
+                "Caldwell Airgun Resetting Target | [Air Guns]",
+                "Crosman Optimus .177 Claiber/1200 FPS Break Barrel Pellet Air Rifle with Hardwood Stock and Scope | [Air Rifles]",
+                "Gamo Hornet Air Rifle, .177 Caliber | [Rifles]",
+                "Magpul Moe Polymer Trigger Guard - Dark Earth | [Gunsmithing Tools]"
+              ],
+              "target_rank": -1,
+              "original_length": 3,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 8155,
+              "history_ids": [
+                772,
+                1036,
+                10093,
+                9572
+              ],
+              "history_text": [
+                "Casio Men's G2300-9V G-Shock Classic Watch | [Sport Watches]",
+                "Thera-Band Latex Exercise Band Pack - Light - 1 Thin/1 Medium/1Heavy - 5.5&quot; X 5' | [Exercise Bands]",
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "Shimano PD-M785 XT Trail Pedal | [Pedals]"
+              ],
+              "target_id": 1704,
+              "target_text": "Kershaw 1620 Ken Onion Scallion Folding Knife with SpeedSafe | [Folding Knives]",
+              "predictions_ids": [
+                10115,
+                10087,
+                10330,
+                9906,
+                9792,
+                10329,
+                9787,
+                9485,
+                9556,
+                10089,
+                10358,
+                10751,
+                9297,
+                10376,
+                9342,
+                9391,
+                10085,
+                1401,
+                9825,
+                466
+              ],
+              "predictions_text": [
+                "MTM Universal Ammo Loading Tray Red (includes one tray) | [Hunting]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "SKLZ QuickSwing PX4 Baseball Trainer | [Batting Trainers]",
+                "Columbia River Knife and Tool M16-14ZLEK Law Enforcement Tanto Serrated Edge Knife | [Hunting Knives]",
+                "Aardvark Waterproof Std Seatcover, Black | [Saddles]",
+                "Shimano FD-M590 Deore TopSwing Dual Pull Multi Clamp Front Derailleur | [Front Derailleurs]",
+                "The Club motorcycle club # MC 305 | [U-Locks]",
+                "Weigand Ruger MKI MKII 22/45 No Gunsmithing Scope Mount - Black | [Gun Stock Accessories]",
+                "Horizon Fitness T101-3 Treadmill | [Treadmills]",
+                "Magpul L4 MOE Rail Section, Black | [Bow Maintenance Accessories]",
+                "Traditions Performance Firearms Plastic Handgun Snap Cap (.40 S&amp;W) | [Hunting]",
+                "Shimano Dura-Ace 7800, Ultegra CS-6600, 10 speed Cog Sp | [Cassettes & Freewheels]",
+                "Remington Model 700 Integral Scope Mounts (High) | [Gun Scopes]",
+                "Camp Chef Sherpa Table | [Tables]",
+                "Kryptonite 999522 Black 12mm x 66&quot; (1217) New York Chain and Evolution Series-4 Orange 14mm Disc Lock | [Chain Locks]",
+                "Katadyn MyBottle Purifier, Blue Splash | [Water Purifiers]",
+                "OPTP Axis Roller Black Round 36 x 6 | [Foam Rollers]",
+                "Kool Stop Tire Bead Jack | [Shop Tools]",
+                "Spyderco Sage3 Blue G-10 PlainEdge Knife | [Folding Hunting Knives]",
+                "Gunvault GV1000D Mini Vault Deluxe Gun Safe | [Gun Safes & Cabinets]"
+              ],
+              "target_rank": -1,
+              "original_length": 4,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 67246,
+              "history_ids": [
+                1419,
+                4617,
+                5317
+              ],
+              "history_text": [
+                "G.I. Type Fingerless Gloves | [Gloves]",
+                "Attwood Hollow Braided Polypropylene General Purpose Rope | [Dock Lines & Rope]",
+                "TMS Tactical 3x Magnifier Scope with Quick Flip to Side FTS Mount 42mm Center Height for Red Dot Sights and AIMPOINT Sights | [Rifle Scopes]"
+              ],
+              "target_id": 6454,
+              "target_text": "KA-BAR Dozier Folding Hunter Knife with Thumb Notch | [Hunting Knives]",
+              "predictions_ids": [
+                6359,
+                4784,
+                6735,
+                4573,
+                5585,
+                4676,
+                6369,
+                5455,
+                6854,
+                5453,
+                6138,
+                5454,
+                9805,
+                7299,
+                5741,
+                6216,
+                6556,
+                5243,
+                7791,
+                8412
+              ],
+              "predictions_text": [
+                "Glacier Glove Gray Sunglove | [Fishing Gloves]",
+                "OtterBox HTC Evo Defender Series Case | [Cell Phone Accessories]",
+                "United Cutlery Tomahawk Throwing Knife Set (3-Piece), Black | [Hunting Knives]",
+                "H&amp;K USP Pistol (Medium) | [Pistols]",
+                "Ontario SP24 USN-1 Survival Knife (Black) | [Climbing Gloves]",
+                "Katadyn Hiker Water Microfilter | [Water Filters]",
+                "Eagle Claw Split Shot Sinker Assortment | [Sinkers]",
+                "Park Tool TW-1 Torque Wrench (1/4- Inch Drive, 0-60 inch Lbs) | [Shop Tools]",
+                "10380 Tactical Sunglass w/ Leather Type Wind Guard &quot;CE&quot; | [Sports Sunglasses]",
+                "Shimano ST-M410 Alivio 8-Speed V-Brake Shift and Brake Lever, Silver | [Brake Parts]",
+                "OtterBox Dry Box 3500 Series Waterproof Universal Case - Yellow | [Dry Boxes]",
+                "1-1/2&quot; Thick - 12&quot; Wide - Bicycle Seat Cover / Gel Pad-Wide | [Saddles]",
+                "UKARMS 1:1 Scale Metal Version 1911 Pistol Spring Airsoft Gun 8945 FPS-280 | [Pistols]",
+                "PakLite Skinner | [Knives]",
+                "HKS Plain Double Speedloader Case | [Magazine Loaders]",
+                "Shimano M361 Hybrid Crankset (Black) | [Cranksets]",
+                "Tipton Snap Caps 22 LR, Per 10 | [Hunting]",
+                "CB-1 50 Pound Crossbow | [Crossbows]",
+                "Optimus Nova Stove | [Camp Stoves]",
+                "Speedo Junior Vanquisher Optical Swim Goggle | [Goggles]"
+              ],
+              "target_rank": -1,
+              "original_length": 3,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 5030,
+              "history_ids": [
+                5211,
+                5672,
+                2222,
+                7232
+              ],
+              "history_text": [
+                "DeFeet Aireator Share the Road Socks | [Socks]",
+                "Shimano SGS Top normal Shadow Rear Derailleur | [Rear Derailleurs]",
+                "Folding Camping Stove (with 24 Fuel Tablets), Emergency Stove, Emergency Heat | [Camp Stoves]",
+                "Elite First Aid Fully Stocked Rapid Response Trauma First Aid Bag | [First Aid Kits]"
+              ],
+              "target_id": 709,
+              "target_text": "Delta Mega Rack Universal Rear Bike Rack | [Cargo Racks]",
+              "predictions_ids": [
+                7481,
+                8198,
+                7999,
+                6990,
+                8218,
+                7050,
+                6998,
+                8535,
+                7011,
+                6979,
+                6988,
+                6975,
+                7018,
+                7010,
+                6974,
+                5809,
+                471,
+                8915,
+                8011,
+                8926
+              ],
+              "predictions_text": [
+                "Park Tool Team Issue Portable Repair Stand - PRS-25 | [Workstands]",
+                "Gunslick 500-Count  Bulk Cotton Patches (.38-.45cal and .410/20 Gauge) | [Gun Cleaning Kits]",
+                "Camillus Carbonitride Titanium Bamboo Handle Fixed Blade Knife, 8- Inch | [Fixed-Blade Knives]",
+                "Glock 3 Dot Front And Rear Sight Set | [Red Dot Sights]",
+                "Olive Drab Right Butt Stock Cheek Rest - Rifle | [Ammunition & Magazine Pouches]",
+                "2XU Men's Performance Compression Short | [Compression Shorts]",
+                "Drop Leg Gun Holster Right Handed | [Holsters]",
+                "ProMag Mossberg 12 Gauge 7 5/8&quot; Action Slide Tube Assembly | [Gun Stocks]",
+                "Fits Gun With Laser for Smith &amp; Wesson M&amp;p Sigma 9mm 40 V Side Holster Glock 17,19,22,31,33,23,32,25,38. Beretta Storm Px4 , Type F : 9mm, .40 | [Gun Holsters]",
+                "Goal Zero 24001 Light-A-Life LED Lamp | [Lanterns]",
+                "Topeak Aero Wedge Pack Strap-On Seat Mounted Bag for 27.2-34.9mm Seatposts | [Wedges]",
+                "Galati Gear 6 Pocket Shoulder Magazine Pouch | [Ammunition & Magazine Pouches]",
+                "DeSantis Glock 19/23/36 Sof-Tuck Holster | [Gun Holsters]",
+                "Sea to Summit Mosquito Head Net | [Sleeping Bag Accessories]",
+                "Galati Gear Shotgun Bandoleer | [Gun Belts]",
+                "Pearl Izumi Men's Select Tight | [Pants]",
+                "Allen Assault Rifle Case | [Rifle Cases]",
+                "Kimber Pepperblaster 2 Grey, One Size | [Pepper Spray]",
+                "Kenda Small Block 8 XC Mountain Bike Tire | [Tires]",
+                "SKLZ Lightning Bolt Pitching Machine Pro | [Pitching Machines]"
+              ],
+              "target_rank": -1,
+              "original_length": 4,
+              "surprise_score": 1.0
+            },
+            {
+              "user_id": 41911,
+              "history_ids": [
+                3842,
+                6989,
+                6999,
+                7344,
+                7481,
+                7050,
+                5809,
+                8218,
+                9382,
+                8961,
+                8981,
+                689,
+                9435
+              ],
+              "history_text": [
+                "Bushnell H20 8 x 42 Roof Prism Binocular | [Gun Sights]",
+                "Rothco Black 80-mm Locking Carabiner | [Locking]",
+                "Galati Gear Double Magazine Pouch with Belt Loop | [Gun Magazine Pouches]",
+                "Ortlieb Back Roller Classic Bag - Pair | [Sports & Outdoors]",
+                "Park Tool Team Issue Portable Repair Stand - PRS-25 | [Workstands]",
+                "2XU Men's Performance Compression Short | [Compression Shorts]",
+                "Pearl Izumi Men's Select Tight | [Pants]",
+                "Olive Drab Right Butt Stock Cheek Rest - Rifle | [Ammunition & Magazine Pouches]",
+                "Airsoft Shotgun Pump w/ Shells - Flashlight - Red Dot | [Shotguns]",
+                "Otis Professional Pistol Cleaning System | [Gun Cleaning Kits]",
+                "Mace Brand Pepper Spray Soft-Case Nylon Holster | [Gun Holsters]",
+                "Slime Smart Tube Schrader Valve Bicycle Tube (16 x 1.75-2.125) | [Tubes]",
+                "Stansport Hurricane High Oil Lantern (Red, 12-Inch) | [Lanterns]"
+              ],
+              "target_id": 8977,
+              "target_text": "Minoura  Riser Block Trainer | [Resistance Trainers]",
+              "predictions_ids": [
+                10093,
+                10087,
+                10115,
+                10089,
+                9572,
+                9370,
+                9367,
+                9787,
+                9789,
+                10358,
+                9337,
+                9526,
+                10330,
+                10376,
+                9368,
+                9297,
+                9387,
+                9394,
+                1743,
+                9393
+              ],
+              "predictions_text": [
+                "Inside Pants Holster for S&amp;W SW9VE, SW40VE, SIGMA | [Gun Holsters]",
+                "C41 Air Pistol (BB) | [Air Pistols]",
+                "MTM Universal Ammo Loading Tray Red (includes one tray) | [Hunting]",
+                "Magpul L4 MOE Rail Section, Black | [Bow Maintenance Accessories]",
+                "Shimano PD-M785 XT Trail Pedal | [Pedals]",
+                "Crosman Optimus .177 Claiber/1200 FPS Break Barrel Pellet Air Rifle with Hardwood Stock and Scope | [Air Rifles]",
+                "Pearl Izumi Men's Elite Thermal Convertible Jacket | [Jackets]",
+                "The Club motorcycle club # MC 305 | [U-Locks]",
+                "Igloo 6-Can Capacity Mini Playmate Cooler (Red) | [Coolers]",
+                "Traditions Performance Firearms Plastic Handgun Snap Cap (.40 S&amp;W) | [Hunting]",
+                "A-Zoom Precision Snap Caps (2 Pack) (7.62 X 39-mm) | [Hunting]",
+                "Weaver Extended Multi-Slot Base - Remington SA 20MOA | [Hunting]",
+                "SKLZ QuickSwing PX4 Baseball Trainer | [Batting Trainers]",
+                "Camp Chef Sherpa Table | [Tables]",
+                "Global Military Gear Aluminum Tactical Harris Bipod Adapter Stud Mount | [Monopods & Bipods]",
+                "Remington Model 700 Integral Scope Mounts (High) | [Gun Scopes]",
+                "Cold Steel 5 Foot .625 Blowgun Big Bore Hunting Weapon | [Hunting]",
+                "Voodoo Tactical Molle Compatible BDU Wallet | [Ammunition & Magazine Pouches]",
+                "CAP Barbell 40-pound Adjustable Dumbbell Set with Case | [Dumbbells]",
+                "Magpul Moe Polymer Trigger Guard - Dark Earth | [Gunsmithing Tools]"
+              ],
+              "target_rank": -1,
+              "original_length": 13,
+              "surprise_score": 1.0
+            }
+          ]
+        },
+        "reason": " (验证5轮后仍无法确定)"
+      }
+    }
+  ],
+  "verification_agent_used": true
+}

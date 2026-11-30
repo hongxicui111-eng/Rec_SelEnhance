@@ -1,0 +1,28 @@
+{
+  "best_metrics": {
+    "HIT@5": 0.0338,
+    "HIT@10": 0.051,
+    "HIT@20": 0.0708,
+    "NDCG@5": 0.0232,
+    "NDCG@10": 0.0287,
+    "NDCG@20": 0.0337,
+    "loss": 8.8974,
+    "training_health": {
+      "nan_loss_count": 0,
+      "inf_loss_count": 0,
+      "has_nan_loss": false,
+      "has_inf_loss": false,
+      "loss_values": [
+        5.9266,
+        5.8801,
+        5.8445,
+        5.8044,
+        5.7681
+      ],
+      "status": "healthy"
+    },
+    "epoch": 0
+  },
+  "best_iteration": 14,
+  "total_iterations": 20
+}

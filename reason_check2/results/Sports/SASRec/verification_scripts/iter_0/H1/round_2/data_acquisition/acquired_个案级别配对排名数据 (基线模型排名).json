@@ -1,0 +1,359 @@
+{
+  "success": true,
+  "data_name": "个案级别配对排名数据 (基线模型排名)",
+  "data_type": "computed",
+  "paired_rankings": [
+    {
+      "user_id": 2326,
+      "target_id": 562,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 61811,
+      "target_id": 3632,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 78372,
+      "target_id": 6293,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 134278,
+      "target_id": 3025,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 91901,
+      "target_id": 3435,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 70149,
+      "target_id": 7366,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 132293,
+      "target_id": 3205,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 94288,
+      "target_id": 8241,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 132771,
+      "target_id": 4676,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 15808,
+      "target_id": 11797,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 28205,
+      "target_id": 10697,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 7125,
+      "target_id": 1964,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 10331,
+      "target_id": 9193,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 18182,
+      "target_id": 8187,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 136875,
+      "target_id": 3459,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 101650,
+      "target_id": 154,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 91461,
+      "target_id": 2453,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 2194,
+      "target_id": 6944,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 16960,
+      "target_id": 4027,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 69974,
+      "target_id": 6997,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 63092,
+      "target_id": 7969,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 53128,
+      "target_id": 4903,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 1244,
+      "target_id": 11918,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 97830,
+      "target_id": 5525,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 12831,
+      "target_id": 5704,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 109487,
+      "target_id": 7110,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 42419,
+      "target_id": 471,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 82306,
+      "target_id": 8970,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 17653,
+      "target_id": 5470,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 56298,
+      "target_id": 1221,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 94891,
+      "target_id": 8552,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 84918,
+      "target_id": 143,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 183,
+      "target_id": 7991,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 39759,
+      "target_id": 9936,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 65727,
+      "target_id": 7322,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 106531,
+      "target_id": 9831,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 34057,
+      "target_id": 327,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 130409,
+      "target_id": 394,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 65070,
+      "target_id": 7173,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 45463,
+      "target_id": 3441,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 119954,
+      "target_id": 7708,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 110227,
+      "target_id": 7483,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 15547,
+      "target_id": 1791,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 7126,
+      "target_id": 3750,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 86029,
+      "target_id": 3309,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 4811,
+      "target_id": 11518,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 36753,
+      "target_id": 3761,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 980,
+      "target_id": 472,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 7234,
+      "target_id": 9978,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    },
+    {
+      "user_id": 100340,
+      "target_id": 1888,
+      "baseline_rank": -1,
+      "modified_rank": -1,
+      "rank_improvement": 0
+    }
+  ],
+  "total_cases": 50,
+  "note": "modified_rank 暂时与 baseline_rank 相同,因独立的 modified_predictions 文件不可用"
+}

@@ -1,0 +1,17 @@
+{
+  "hypothesis_id": "H5",
+  "statistics": {
+    "sample_size": 24,
+    "baseline_recall": 0.0,
+    "experimental_recall": 0.0,
+    "relative_improvement": 0.0,
+    "confidence_interval": [
+      0.0,
+      0.0
+    ],
+    "statistical_significance": false,
+    "success": false
+  },
+  "interpretation": "样本量不足 (n=24 < 100),无法进行可靠统计检验",
+  "raw_data_sample": []
+}

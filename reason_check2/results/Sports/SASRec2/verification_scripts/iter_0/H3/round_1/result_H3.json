@@ -1,0 +1,64 @@
+{
+  "hypothesis_id": "H3",
+  "success": true,
+  "switch_group": {
+    "total_samples": 6,
+    "hits": 0,
+    "hit_rate": 0.0
+  },
+  "consistent_group": {
+    "total_samples": 0,
+    "hits": 0,
+    "hit_rate": 0.0
+  },
+  "statistics": {
+    "rate_difference": 0.0,
+    "z_score": 0.0,
+    "p_value": 1.0,
+    "failure_rate": 0.88
+  },
+  "interpretation": "Switch group hit rate (0.0000) vs Consistent group (0.0000). Difference: 0.0000. Z-score: 0.0000, p-value: 1.0000. Category parsing failure rate: 0.8800. Conclusion: partial",
+  "raw_data_sample": [
+    {
+      "user_id": 8155,
+      "target_id": 1704,
+      "target_cat": "Camping & Hiking",
+      "history_mode": "Sport Watches",
+      "is_switch": true,
+      "is_hit": false
+    },
+    {
+      "user_id": 56226,
+      "target_id": 997,
+      "target_cat": "Hunting",
+      "history_mode": "Strength Training Equipment",
+      "is_switch": true,
+      "is_hit": false
+    },
+    {
+      "user_id": 10820,
+      "target_id": 1401,
+      "target_cat": "Bike Tools & Maintenance",
+      "history_mode": "Lacrosse",
+      "is_switch": true,
+      "is_hit": false
+    },
+    {
+      "user_id": 131013,
+      "target_id": 336,
+      "target_cat": "Cardio Training",
+      "history_mode": "Camping & Hiking",
+      "is_switch": true,
+      "is_hit": false
+    },
+    {
+      "user_id": 21718,
+      "target_id": 1914,
+      "target_cat": "Airsoft, Air Guns & Slingshots",
+      "history_mode": "Camping & Hiking",
+      "is_switch": true,
+      "is_hit": false
+    }
+  ],
+  "conclusion": "partial"
+}

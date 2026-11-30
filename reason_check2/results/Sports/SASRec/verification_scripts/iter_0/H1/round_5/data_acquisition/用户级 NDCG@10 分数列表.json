@@ -1,0 +1,9 @@
+{
+  "success": false,
+  "data_name": "Sports_and_Outdoors",
+  "data_type": "user_level_ndcg_at_10",
+  "baseline_scores": [],
+  "time_decay_scores": [],
+  "comparison": [],
+  "error": "时间衰减 predictions 应该是 list 类型"
+}

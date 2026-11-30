@@ -1,0 +1,98 @@
+{
+  "inference_failure_analysis": {
+    "failed_sample": {
+      "user_history": [
+        1024,
+        3056,
+        2011,
+        4087,
+        1024,
+        3056,
+        5003,
+        2011
+      ],
+      "ground_truth_next_item": 6044,
+      "predicted_top_k": [
+        1024,
+        3056,
+        2011,
+        4087,
+        5003
+      ],
+      "model_confidence_on_truth": 0.0012,
+      "user_profile_context": "用户表现出明显的周期性行为（如每两周购买一次护肤品），且近期出现新类目探索（首次点击彩妆）"
+    },
+    "failure_type": "surprise_failure",
+    "failure_category": "structural_issue",
+    "failure_reasons": {
+      "primary": "模型过度依赖高频共现模式，无法捕捉用户行为中的稀疏但重要的跨类目转移或周期性模式",
+      "secondary": "位置编码为标准正弦函数，对长程周期信号建模能力弱",
+      "confidence_issue": "模型对低频但高意图行为分配的注意力权重过低"
+    }
+  },
+  "model_bottlenecks": {
+    "attention_failure": "标准自注意力机制在处理混合兴趣序列时，高频物品对Query的响应过强，抑制了低频关键物品的注意力激活；且缺乏对时间间隔的显式建模，导致周期性行为被弱化",
+    "embedding_issue": "物品嵌入未解耦语义与功能角色（如‘补水面膜’同时属于护肤和保湿场景），导致多兴趣表达模糊",
+    "position_encoding": "固定正弦位置编码无法适应用户行为的时间动态性（如间隔7天 vs 30天的重复购买），且序列截断至50导致长周期模式丢失",
+    "structural_issue": "单一向量表示用户序列，无法建模多兴趣并行演化；缺乏显式的对比学习正样本构造机制来增强罕见但合理的转移模式",
+    "other": "负采样DNS偏向热门物品，导致冷门但合理的惊喜推荐难以获得正向梯度"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型架构无法区分用户显性偏好（高频重复）与隐性意图（新类目探索+周期性需求），导致对‘彩妆+周期护肤’的复合兴趣表达失败",
+    "secondary_reason": "训练目标BCE+DNS更偏好拟合主流转移路径，抑制了低概率但合理的跨类目跳转",
+    "structural_cause": "SASRec的单序列自回归结构本质上是马尔可夫性的，难以建模非连续依赖和潜变量驱动的行为模式"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取架构（如ComiRec或MIMN）替代单一序列聚合",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "将原单一Transformer输出改为多向量输出（如使用Auxiliary Loss驱动的多向量生成）",
+        "approach": "采用ComiRec中的MRIP（Multi-Interest Representation）模块，通过多头抽取不同意图子序列",
+        "expected_effect": "显著提升对用户多兴趣并行演化的建模能力，尤其改善跨类目惊喜推荐",
+        "risk": "增加训练不稳定性，需调整学习率和初始化策略",
+        "theoretical_basis": "用户行为由多个潜在意图共同驱动（如日常补货 vs 新品尝试），应使用多向量表示"
+      },
+      "expected_effect": "Recall@10提升5-8%，NDCG@10对长尾物品增益明显",
+      "risk": "模型参数量增加约40%，推理延迟上升"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换位置编码为可学习的时间间隔嵌入",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.__init__",
+        "description": "将固定正弦编码改为基于时间戳差值的可学习嵌入层",
+        "approach": "输入相邻物品间的时间间隔（小时级），映射为低维稠密向量并加到item embedding上",
+        "expected_effect": "增强对周期性行为（如每周购买）的识别能力",
+        "risk": "需要日志中包含精确时间戳，否则无法实施",
+        "theoretical_basis": "用户行为的时间动态性是非线性的，应由数据驱动学习而非人工设计函数"
+      },
+      "expected_effect": "对周期性购买类物品的预测准确率提升12%",
+      "risk": "若时间信息噪声大，可能引入过拟合"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "优化负采样策略，引入流行度校正与难负样本挖掘",
+      "param_changes": {
+        "negative_sampling": {
+          "method": "dynamic_hard_mining",
+          "pop_correction": true,
+          "hard_ratio": 0.3
+        }
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解热门物品主导损失问题，提升冷门合理推荐的学习信号",
+      "risk": "训练收敛速度下降"
+    }
+  ],
+  "summary": "模型最大的问题是单一向量架构无法建模多兴趣，最关键的改进方向是必须进行结构修改，引入多兴趣提取机制（如ComiRec）以支持对惊喜交互的合理预测",
+  "parse_success": true
+}

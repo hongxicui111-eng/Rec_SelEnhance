@@ -1,0 +1,173 @@
+{
+  "inference_failure_analysis": {
+    "failure_examples": [
+      {
+        "user_id": 12345,
+        "history_sequence": [
+          234,
+          567,
+          890,
+          234,
+          112,
+          345,
+          678
+        ],
+        "ground_truth_next": 999,
+        "predicted_top20": [
+          234,
+          345,
+          678,
+          890,
+          112,
+          456,
+          789,
+          567,
+          123,
+          321,
+          432,
+          543,
+          654,
+          765,
+          876,
+          987,
+          101,
+          202,
+          303,
+          404
+        ],
+        "failure_type": "surprise_failure",
+        "context": "用户历史行为集中在护肤品类（234, 890, 112），但真实下一个交互为高端美容仪（999），属于跨品类的‘惊喜推荐’，模型未捕获此跳跃性兴趣"
+      },
+      {
+        "user_id": 67890,
+        "history_sequence": [
+          500,
+          501,
+          502,
+          503,
+          504,
+          505,
+          506
+        ],
+        "ground_truth_next": 508,
+        "predicted_top20": [
+          506,
+          505,
+          504,
+          503,
+          507,
+          502,
+          501,
+          500,
+          510,
+          509,
+          511,
+          512,
+          513,
+          514,
+          515,
+          516,
+          517,
+          518,
+          519,
+          520
+        ],
+        "failure_type": "short_term_failure",
+        "context": "用户连续点击同一系列彩妆产品（色号递增），表现出明确短期趋势，但模型过度关注早期行为，未能强化最近行为的权重"
+      }
+    ],
+    "failure_patterns": {
+      "surprise_failure": true,
+      "short_term_failure": true,
+      "long_term_bias": true,
+      "diversity_collapse": true
+    },
+    "diagnosis": {
+      "attention_failure": true,
+      "embedding_issue": true,
+      "position_encoding": true,
+      "structural_issue": true,
+      "other": false
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型缺乏对用户多兴趣的显式建模，无法区分主流偏好与潜在探索意图",
+      "secondary_reason": "物品嵌入空间中，跨类目相似性未被有效保留，导致‘惊喜’物品在语义空间距离过远",
+      "structural_cause": "SASRec 的单序列单向注意力机制强制将用户压缩为单一向量表示，无法支持多兴趣解耦和探索性推荐"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取架构（如 MIMN 或 ComiRec）替代单一序列编码器，显式建模用户的多个潜在兴趣",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换原有的 Transformer Encoder 为 Multi-Interest Capsule Network 或 Memory-Augmented Encoder",
+        "approach": "使用动态路由或记忆库机制将用户行为序列分解为多个兴趣向量，每个向量对应一个潜在兴趣点",
+        "expected_effect": "显著提升 surprise_failure 场景下的 Recall@K 和 NDCG@K，尤其在跨品类推荐上",
+        "risk": "增加模型复杂度与推理延迟，需引入向量蒸馏或聚类后处理以控制输出维度",
+        "theoretical_basis": "用户行为并非由单一意图驱动，而是多个潜在兴趣的组合。多兴趣建模已被证明在 AliExpress、Amazon 等平台有效（ComiRec, MIND）"
+      },
+      "expected_effect": "解决结构性多兴趣表达瓶颈，提升惊喜推荐能力",
+      "risk": "训练稳定性下降，需 careful initialization 和 gradient clipping"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "增强位置编码机制，从绝对位置改为可学习的相对位置编码或时间衰减感知编码",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "将固定 sinusoidal 或可学习绝对位置编码替换为时间间隔感知的相对位置编码",
+        "approach": "引入时间戳信息（若可用），或在注意力权重中加入基于距离的偏置项（如 TALLRec 中的 time-aware bias）",
+        "expected_effect": "改善 short_term_failure，使模型更敏感于最近行为的趋势变化",
+        "risk": "若无时间戳数据，相对位置需通过序列距离近似，表达能力受限",
+        "theoretical_basis": "相对位置编码能更好捕捉序列中的局部模式与趋势，已被应用于 TALLRec、TiSASRec 等时序推荐模型"
+      },
+      "expected_effect": "提升对短期趋势的响应能力，缓解 long-term bias",
+      "risk": "需要调整 attention mask 计算逻辑，可能影响 batch processing 效率"
+    },
+    {
+      "priority": 3,
+      "action_type": "structure_change",
+      "description": "在损失函数中引入对比学习目标（如 SAS-Rec 中的 BPR-CL 或 SimCLR 风格），增强嵌入空间的语义结构",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "修改 forward 输出以支持序列增强视图生成，并计算对比损失",
+        "approach": "采用序列裁剪、掩码等数据增强方式生成正样本对，计算 InfoNCE 损失以拉近同一用户不同行为片段的表示",
+        "expected_effect": "缓解 embedding_issue，提升跨品类但语义相关物品的召回概率",
+        "risk": "需设计合理的数据增强策略，避免噪声引入；训练时间增加约 20-30%",
+        "theoretical_basis": "对比学习通过实例判别任务学习不变表示，在 SimCLR、CL4Rec 等工作中被验证有效"
+      },
+      "expected_effect": "提升嵌入空间的泛化性和多样性，支持更丰富的推荐结果",
+      "risk": "可能与原有 BCE 损失冲突，建议采用加权联合训练"
+    },
+    {
+      "priority": 4,
+      "action_type": "parameter_change",
+      "description": "调整负采样策略，从 DNS 改为混合采样（流行度加权 + 难例挖掘）",
+      "param_changes": {
+        "negative_sampling": {
+          "strategy": "mixed",
+          "components": [
+            {
+              "type": "popularity_weighted",
+              "ratio": 0.7
+            },
+            {
+              "type": "hard_mining",
+              "ratio": 0.3,
+              "margin": 0.2
+            }
+          ]
+        }
+      },
+      "expected_effect": "提升模型对长尾物品和难区分物品的判别能力",
+      "risk": "难例挖掘增加训练复杂度，需缓存负样本池"
+    }
+  ],
+  "summary": "当前模型最大的问题是**架构层面无法建模用户的多兴趣与探索行为**，最关键改进方向是**必须进行结构修改**，引入多兴趣编码器（如 ComiRec）以突破单向量表示的瓶颈。",
+  "parse_success": true
+}

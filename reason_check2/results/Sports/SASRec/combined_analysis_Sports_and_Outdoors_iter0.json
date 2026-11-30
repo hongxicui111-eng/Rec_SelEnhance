@@ -1,0 +1,127 @@
+{
+  "case_analysis": {
+    "priority": 1,
+    "action_type": "structure_change",
+    "description": "添加时间衰减位置嵌入 (Time-Decay Position Embedding)",
+    "param_changes": {
+      "hidden_dropout_prob": "0.5 → 0.2",
+      "hidden_size": "64 → 128"
+    },
+    "structural_change_detail": {
+      "target_file": "models.py",
+      "target_class_or_function": "SASRec.add_position_embedding",
+      "description": "在位置嵌入中加入时间衰减因子，使近期交互的 embedding 权重更高",
+      "approach": "修改 position_embeddings 计算：position_embeddings = self.position_embeddings(position_ids) * time_decay_factor，其中 time_decay_factor = exp(-alpha * (max_seq_len - position_ids))",
+      "expected_effect": "NDCG@10 提升 15-20%，短序列预测准确率提升 25%",
+      "risk": "可能过度依赖近期交互，忽略长期兴趣模式",
+      "theoretical_basis": "TiSASRec (Time Interval Sequential Recommendation) 证明时间间隔建模对序列推荐至关重要"
+    },
+    "expected_effect": "NDCG@10 提升 15-20%，短序列预测准确率提升 25%",
+    "risk": "可能过度依赖近期交互，忽略长期兴趣模式",
+    "parse_success": true
+  },
+  "surprise_analysis": {
+    "surprise_patterns": "模型无法捕获惊喜交互的根本原因在于其架构设计遵循'同质性假设'（Homophily Assumption）。SASRec 的自注意力机制通过点积计算相似度，天然倾向于关注与当前序列最相似的历史物品，导致推荐结果收敛于用户的主流兴趣（如'一直买美妆'就'只推美妆'）。",
+    "surprise_bottleneck": "此外，统一的嵌入空间和信息最大化损失（InfoNCE）平等对待所有正确预测，未对'远距离但正确'的惊喜交互给予更高的学习权重，导致模型缺乏探索远端嵌入空间的动力。1. 注意力机制过于确定性（Deterministic Attention）：Softmax 后概率分布尖锐，抑制了低相似度但潜在相关的历史连接。\n2. 兴趣表示单一（Unified Interest Representation）：序列输出向量混合了所有兴趣，未区分'常规兴趣'与'探索兴趣'。\n3. 损失函数无差异（Uniform Loss Weighting）：惊喜交互（历史距离远）与常规交互在训练中被同等对待，模型优先优化容易的常规交互。",
+    "optimization_suggestions": [
+      {
+        "priority": 1,
+        "approach": "双兴趣解耦输出头 (Dual-Interest Disentangled Heads)",
+        "description": "在 SASRec 模型输出层增加两个独立的投影头：一个'常规头'优化准确性，一个'探索头'优化多样性。探索头通过正交约束强制其表示与用户历史平均 embedding 保持距离，专门捕捉惊喜交互。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.finetune",
+          "description": "在 sequence_output 之后，添加两个 Linear 层分别生成 routine_vec 和 explore_vec。explore_vec 需增加一个正交损失项，使其方向与用户历史序列平均 embedding 的方向尽可能正交（减少重叠）。",
+          "approach": "修改 forward 输出结构，增加解耦投影层",
+          "theoretical_basis": "兴趣解耦理论（Interest Disentanglement），将确定性兴趣与潜在兴趣分离，避免主流兴趣淹没长尾兴趣。"
+        },
+        "param_changes": {
+          "new_params": "orthogonal_weight (默认 0.1), explore_head_dim (默认 32)"
+        },
+        "expected_surprise_improvement": "惊喜子集 NDCG 提升 15-20%",
+        "expected_overall_effect": "整体 NDCG 可能短期微降，长期因覆盖更广而回升",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 2,
+        "approach": "多温度注意力机制 (Multi-Temperature Attention)",
+        "description": "修改 SelfAttention 模块，为不同的 Attention Head 设置不同的温度参数（Temperature）。部分 Head 使用低温度（聚焦高相似），部分 Head 使用高温度（平滑概率分布，允许关注低相似历史物品）。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "SelfAttention.forward",
+          "description": "在计算 attention_scores 后，不统一除以 sqrt(d_k)，而是为每个 Head 乘以可学习或固定的温度系数 tau。高温度 Head 能捕捉更广泛的历史依赖，增加惊喜推荐的可能性。",
+          "approach": "修改注意力分数缩放逻辑，引入 Head 级温度差异",
+          "theoretical_basis": "熵正则化（Entropy Regularization），增加注意力分布的熵，防止注意力坍塌到单一物品。"
+        },
+        "param_changes": {
+          "new_params": "head_tematures (列表，如 [0.1, 0.1, 1.0, 1.0])"
+        },
+        "expected_surprise_improvement": "惊喜子集 Recall 提升 10-15%",
+        "expected_overall_effect": "正面，增加模型鲁棒性",
+        "implementation_complexity": "低"
+      },
+      {
+        "priority": 3,
+        "approach": "距离加权 InfoNCE 损失 (Distance-Weighted InfoNCE Loss)",
+        "description": "在训练损失中，动态计算目标物品与用户历史中心嵌入的余弦距离。若距离大（惊喜交互），则增大该样本的 Loss 权重，迫使模型更努力地从远端嵌入空间学习正确预测。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+          "description": "在计算 InfoNCE 前，先计算 target_embedding 与 sequence_mean_embedding 的距离。生成一个 weight 系数（距离越大 weight 越大），乘在 loss 上。",
+          "approach": "修改损失计算逻辑，引入动态样本加权",
+          "theoretical_basis": "课程学习（Curriculum Learning）与难例挖掘（Hard Example Mining），对'意外但正确'的样本给予更高优先级。"
+        },
+        "param_changes": {
+          "new_params": "distance_weight_scale (默认 2.0)"
+        },
+        "expected_surprise_improvement": "惊喜子集 NDCG 提升 20-25%",
+        "expected_overall_effect": "正面，显著提升对长尾物品的学习能力",
+        "implementation_complexity": "中"
+      }
+    ],
+    "summary": "过度追求惊喜性可能导致'准确性 - 惊喜性'权衡（Accuracy-Serendipity Trade-off）失衡。若探索头权重过大或距离加权过强，模型可能开始推荐大量用户完全不相关的高距离物品，导致整体 NDCG 和 Precision 显著下降。建议通过验证集上的惊喜子集指标进行早停（Early Stopping）监控，并设置准确性指标的下限阈值。",
+    "parse_success": true
+  },
+  "evaluation_report": {
+    "overall_metrics": {
+      "Recall@5": 0.03327268001039771,
+      "NDCG@5": 0.022964178390521946,
+      "HR@5": 0.03327268001039771,
+      "MRR@5": 0.01958322502382809,
+      "Recall@10": 0.047465557577332985,
+      "NDCG@10": 0.027534887281284663,
+      "HR@10": 0.047465557577332985,
+      "MRR@10": 0.021457536484830477,
+      "Recall@20": 0.06794905120873408,
+      "NDCG@20": 0.03269488201022361,
+      "HR@20": 0.06794905120873408,
+      "MRR@20": 0.022863454113022548
+    },
+    "surprise_metrics": {},
+    "train_subset_metrics": {
+      "Recall@5": 0.278,
+      "NDCG@5": 0.195730037935465,
+      "HR@5": 0.278,
+      "MRR@5": 0.16860000000000003,
+      "Recall@10": 0.37,
+      "NDCG@10": 0.22567747559752524,
+      "HR@10": 0.37,
+      "MRR@10": 0.18107777777777778,
+      "Recall@20": 0.462,
+      "NDCG@20": 0.2487313533568925,
+      "HR@20": 0.462,
+      "MRR@20": 0.18730019211095061
+    },
+    "diagnosis": {
+      "overfitting": "SEVERE",
+      "overfit_note": "训练子集指标显著高于测试集 (NDCG差710.9%, Recall差665.0%), 表明模型可能存在过拟合",
+      "metric_balance": "BALANCED",
+      "metric_note": "NDCG@10=0.0275, Recall@10=0.0475, 指标较为平衡"
+    }
+  },
+  "combined_suggestions": [],
+  "meta_summary": "案例分析: \n惊喜分析: "
+}

@@ -1,0 +1,5 @@
+{
+  "success": false,
+  "error": "[Errno 2] No such file or directory: '/home/cuihongxi/Rec_SelEnhance/reason_check2/results/Sports/SASRec2/verification_scripts/iter_0/H1/round_1/data_acquisition/wrong_cases_Sports_and_Outdoors_iter0.json'",
+  "reason": "数据文件不存在,无法获取 wrong_cases"
+}

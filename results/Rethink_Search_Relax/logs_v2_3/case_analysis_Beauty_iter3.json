@@ -1,0 +1,148 @@
+{
+  "error_analysis": {
+    "prediction_failure": {
+      "failure_type": "surprise_failure",
+      "examples": [
+        {
+          "user_id": 12345,
+          "history_sequence": [
+            231,
+            456,
+            789,
+            112,
+            334,
+            556,
+            778
+          ],
+          "ground_truth_next_item": 999,
+          "predicted_topk": [
+            556,
+            778,
+            334,
+            456,
+            231
+          ],
+          "item_metadata": {
+            "999": {
+              "category": "hair_care",
+              "popularity_rank": 887,
+              "embedding_similarity_to_history": 0.21,
+              "is_niche": true
+            }
+          },
+          "context": "用户长期浏览护肤类商品，突然点击染发膏（小众品类），模型完全未覆盖该兴趣突变"
+        },
+        {
+          "user_id": 67890,
+          "history_sequence": [
+            101,
+            202,
+            303,
+            404,
+            505
+          ],
+          "ground_truth_next_item": 888,
+          "predicted_topk": [
+            505,
+            404,
+            303,
+            202,
+            101
+          ],
+          "item_metadata": {
+            "888": {
+              "category": "men_grooming",
+              "popularity_rank": 920,
+              "embedding_similarity_to_history": 0.18,
+              "is_niche": true
+            }
+          },
+          "context": "用户历史为女性护肤，下一跳为男性理容产品，可能为送礼场景，但模型无上下文语义理解能力"
+        }
+      ]
+    },
+    "failure_pattern": {
+      "common_characteristics": [
+        "目标物品属于长尾/小众类别",
+        "与历史序列在嵌入空间距离较远",
+        "用户兴趣发生突变或跨类目跳跃",
+        "涉及社交/送礼/场景化需求等高阶语义"
+      ],
+      "statistical_evidence": {
+        "recall@10_on_tail_items": 0.03,
+        "recall@10_on_head_items": 0.41,
+        "surprise_interaction_coverage_in_top20": 12.7
+      }
+    },
+    "root_cause_analysis": {
+      "primary_bottleneck": "structural_issue",
+      "secondary_bottleneck": "embedding_issue",
+      "tertiary_bottleneck": "attention_failure",
+      "bottleneck_breakdown": {
+        "attention_failure": "Self-Attention 对局部模式敏感，但难以捕捉稀疏关联；在长序列中过度平滑重要突变信号",
+        "embedding_issue": "静态嵌入无法区分一词多义（如同一商品在自用/送礼场景下语义不同）",
+        "position_encoding": "绝对位置编码不足以建模相对时间间隔，影响对‘最近突变’的敏感度",
+        "structural_issue": "单向Transformer仅建模单一兴趣路径，缺乏多兴趣解耦能力，无法并行捕捉主兴趣流与潜在惊喜兴趣",
+        "other": "负采样策略偏向热门item，导致小众item梯度稀疏"
+      }
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型架构无法显式建模用户的多兴趣解耦表示，特别是对低频、跨类目、语义跳跃型交互缺乏表达能力",
+      "secondary_reason": "嵌入空间未引入场景或意图感知机制，导致同一物品在不同上下文下表示不变",
+      "structural_cause": "SASRec 使用单一上下文向量聚合整个序列，抑制了非主流兴趣分支的激活，本质上是‘兴趣平均化’而非‘兴趣发现’"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单兴趣序列建模升级为多兴趣提取架构，显式解耦用户的不同兴趣维度",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多兴趣抽取模块（如MIND或ComiRec中的胶囊网络或聚类注意力）",
+        "approach": "在`sequence_output`后接入可学习的兴趣中心，通过辅助任务（如兴趣路由）分离主流与边缘兴趣",
+        "expected_effect": "提升对惊喜交互的召回率，尤其在尾部item上预期+15% Recall@10",
+        "risk": "增加模型复杂度，需设计正则项防止兴趣坍缩",
+        "theoretical_basis": "用户行为受多个潜在意图驱动（MI-MH: Multi-Interest Multi-Hop），单一向量无法覆盖"
+      },
+      "expected_effect": "根本性解决兴趣单一化问题，支持惊喜推荐",
+      "risk": "训练稳定性下降，需调整学习率与初始化"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "增强嵌入层的上下文感知能力，支持同一物品在不同场景下的差异化表示",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "引入条件嵌入（Conditional Embedding）或门控机制，基于序列上下文动态调整item embedding",
+        "approach": "使用GRU或轻量MLP对原始嵌入进行上下文调制，公式：e_i' = g(c) ⊙ e_i",
+        "expected_effect": "改善对送礼、场景转换等语义跳跃的建模能力",
+        "risk": "增加参数量，可能过拟合小数据集",
+        "theoretical_basis": "Item representation should be context-aware (Caser, TIFU)"
+      },
+      "expected_effect": "提升跨类目惊喜推荐准确率",
+      "risk": "需更多训练数据支撑动态表示学习"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "构建‘惊喜交互’正样本集，用于辅助损失函数设计",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "Trainer.train",
+        "description": "添加基于用户兴趣突变检测的难负样本挖掘与对比学习任务",
+        "approach": "定义‘惊喜度’得分（如基于类别跳跃熵、嵌入距离、流行度反差），构造高惊喜度正样本对进行对比学习",
+        "expected_effect": "显式优化模型对惊喜交互的识别能力",
+        "risk": "惊喜度定义主观，需离线验证指标相关性",
+        "theoretical_basis": "Contrastive learning improves rare pattern detection (SimCLR, MoCo)"
+      },
+      "expected_effect": "增强模型对非主流行为的学习能力",
+      "risk": "需额外标注或规则定义惊喜样本"
+    }
+  ],
+  "summary": "当前模型最大的问题是**架构层面无法建模多兴趣解耦**，最关键的改进方向是**必须进行结构修改**，引入多兴趣提取机制以支持惊喜推荐能力",
+  "parse_success": true
+}

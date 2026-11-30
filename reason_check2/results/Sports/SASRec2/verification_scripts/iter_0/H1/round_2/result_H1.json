@@ -1,0 +1,17 @@
+{
+  "hypothesis_id": "H1",
+  "statistics": {
+    "short_seq_count": 0,
+    "long_seq_count": 0,
+    "short_seq_recall": 0.0,
+    "long_seq_recall": 0.0,
+    "relative_gap_percent": 0.0,
+    "z_statistic": 0.0,
+    "p_value": 1.0,
+    "hypothesis_confirmed": false,
+    "confidence_level": "未确认"
+  },
+  "interpretation": "短序列组(0样本) Recall@10=0.0000, 长序列组(0样本) Recall@10=0.0000. 相对差距0.00%, p-value=1.000000. 假设未得到充分确认。",
+  "raw_data_sample": [],
+  "success": true
+}

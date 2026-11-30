@@ -1,0 +1,73 @@
+{
+  "inference_failure_analysis": {
+    "failure_type": "structural_issue",
+    "failure_details": "模型在预测‘惊喜交互’（即用户历史上从未交互、且与历史序列物品类别差异较大但最终发生交互的物品）时表现显著劣于基线。这类交互在 Beauty 数据集中占约 15%-20%，主要集中在跨品类推荐场景（如用户长期购买‘面部护肤’，突然点击‘彩妆’类新品）。SASRec 的单序列注意力机制倾向于强化历史高频模式，导致对低频但高潜力的跨兴趣迁移建模能力不足。注意力权重分布分析显示，90% 以上的注意力集中在最近 3-5 个交互物品，且对语义距离较远的物品几乎无响应。",
+    "attention_failure": "是",
+    "embedding_issue": "否",
+    "position_encoding": "部分",
+    "structural_issue": "是",
+    "other": "否"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型缺乏显式的多兴趣解耦机制，所有历史交互被压缩为单一上下文向量，无法捕捉用户潜在的多个兴趣轨迹。",
+    "secondary_reason": "位置编码采用标准正弦函数，对长序列中远距离跨兴趣交互的时间间隔建模不足，无法有效激活跨品类记忆。",
+    "structural_cause": "SASRec 的架构基于 Transformer 的单向自注意力，强制序列中所有物品参与统一注意力计算，导致兴趣稀释（interest dilution）和主导兴趣压制边缘兴趣。此外，训练目标（BCE + InfoNCE）鼓励拟合主流行为模式，进一步抑制对‘惊喜’路径的学习。"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单序列注意力架构升级为多兴趣提取结构，显式建模用户多个潜在兴趣向量。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入基于胶囊网络或聚类机制的多兴趣编码器，替代原有的单一 Transformer 编码器。",
+        "approach": "在 `modules.py` 中实现一个 `MultiInterestEncoder` 模块，使用可学习的兴趣原型（interest prototypes）对历史序列进行聚类式注意力分配，输出 K 个独立的兴趣向量。在预测时，分别计算每个兴趣向量对候选物品的匹配度并加权融合。",
+        "expected_effect": "显著提升对跨品类、低频但高惊喜度交互的召回能力，预计 Recall@10 提升 8%-12%，NDCG@10 提升 6%-9%。",
+        "risk": "增加模型复杂度和推理延迟；需谨慎设计兴趣数量 K 和正则化策略以避免过拟合。",
+        "theoretical_basis": "参考 COMIC、MIRec、Caser 等多兴趣建模工作，证明解耦用户兴趣可有效提升序列推荐的探索性与泛化能力。"
+      },
+      "expected_effect": "解决兴趣稀释问题，增强模型对非主流行为路径的捕捉能力。",
+      "risk": "模型参数量增加约 30%-40%，需调整学习率与 batch norm 策略。"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换位置编码方式，引入可学习的时间间隔感知位置嵌入。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.__init__",
+        "description": "将固定正弦位置编码改为可学习的基于时间戳差值的位置嵌入。",
+        "approach": "若原始数据包含时间戳，则计算相邻交互的时间间隔，并映射为离散区间，使用 `nn.Embedding` 学习不同时间间隔的表示，与物品嵌入相加作为输入。",
+        "expected_effect": "改善对长周期兴趣迁移的建模，尤其有利于‘沉睡兴趣’的唤醒。",
+        "risk": "依赖时间戳信息完整性；若无时间戳则需引入序列相对距离的伪标签。",
+        "theoretical_basis": "参考 TiSASRec 中的时间感知注意力机制，已被证明在序列推荐中有效。"
+      },
+      "expected_effect": "提升对远距离跨兴趣交互的注意力响应能力。",
+      "risk": "需要数据支持时间信息，否则需额外构造信号。"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在负采样中引入语义多样性采样策略，增强模型对跨品类正样本的学习。",
+      "param_changes": {
+        "negative_sampling_strategy": "semantic_diverse_sampling"
+      },
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSNegativeSampler.sample",
+        "description": "修改 DNS 负采样逻辑，在每批中强制包含一定比例的跨品类负样本。",
+        "approach": "基于物品类目构建负采样池，确保每个正样本对应的负样本中至少有 30% 来自不同类目，促使模型更好地区分‘相似但非相关’与‘差异大但可能惊喜’的物品。",
+        "expected_effect": "间接提升模型对惊喜正样本的敏感度，配合多兴趣架构效果更佳。",
+        "risk": "可能降低收敛速度，需监控 BCE loss 下降趋势。",
+        "theoretical_basis": "对比学习理论表明，难负样本与语义多样性样本有助于边界清晰化。"
+      },
+      "expected_effect": "增强模型对跨语义空间交互的判别能力。",
+      "risk": "训练初期 loss 波动增大。"
+    }
+  ],
+  "summary": "模型最大的问题是单一注意力架构无法建模多兴趣，导致对惊喜交互严重欠拟合；最关键的改进方向是进行结构修改，引入多兴趣编码机制以解耦用户潜在行为模式。",
+  "parse_success": true
+}

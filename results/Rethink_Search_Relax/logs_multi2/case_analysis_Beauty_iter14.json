@@ -1,0 +1,102 @@
+{
+  "inference_failure_analysis": {
+    "frequent_failure_patterns": [
+      {
+        "pattern": "用户近期行为突变时预测失效",
+        "description": "当用户突然从一个兴趣领域（如护肤品）切换到另一个（如彩妆工具），模型仍倾向于推荐原领域的长尾物品，无法捕捉兴趣漂移。",
+        "examples": [
+          "用户连续浏览5个面膜后突然点击‘电动牙刷’，后续推荐仍为面膜、精华等护肤品类",
+          "用户从‘口红’序列跳转至‘运动手环’，模型未识别新兴趣起点"
+        ],
+        "frequency": "high"
+      },
+      {
+        "pattern": "冷启动或低频物品推荐缺失",
+        "description": "对于交互次数少于3次的物品，即使出现在用户序列末尾，也极少被正确预测为下一交互项。",
+        "examples": [
+          "序列中唯一出现的‘头皮检测仪’未被推荐",
+          "新上架商品在训练集中曝光不足，推理时 embedding 未激活"
+        ],
+        "frequency": "medium"
+      },
+      {
+        "pattern": "重复行为建模失败",
+        "description": "用户重复购买同一物品（如每月买同一款洗发水），但模型因去重处理或注意力衰减而忽略该模式。",
+        "examples": [
+          "历史序列包含3次‘氨基酸洗面奶’，但下次未推荐该商品"
+        ],
+        "frequency": "medium"
+      }
+    ],
+    "failure_root_causes": {
+      "attention_failure": "Self-Attention 对长期依赖建模存在权重稀释问题，尤其在序列长度接近50时，早期关键项目注意力权重衰减严重；且缺乏对‘行为跳跃’的显式建模机制。",
+      "embedding_issue": "物品嵌入空间中高频物品主导方向，低频/新物品嵌入未充分训练，导致泛化能力差。",
+      "position_encoding": "绝对位置编码无法有效区分‘最近行为’与‘突发行为’，且固定周期模式不适应用户行为的时间非均匀性。",
+      "structural_issue": "单塔共享参数的Transformer结构隐含假设用户只有一个主导兴趣，无法建模多兴趣并行或兴趣切换；缺乏探索性机制来发现惊喜交互。",
+      "other": "负采样策略（DNS）偏向高频物品，加剧了长尾物品的训练不足。"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型过度依赖共现频率而非行为动态性，无法识别行为突变信号。",
+      "secondary_reason": "位置编码对‘突变点’无敏感响应，无法重置注意力权重分布。",
+      "structural_cause": "SASRec 的自回归注意力机制本质上是平滑过渡的，缺乏状态切换或路由机制来支持兴趣跃迁建模。"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取架构（如 MIMN 或 ComiRec）替代单一序列表示，显式建模用户并行兴趣。",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换当前 item_encoder 为多兴趣编码器（如 MoE-based 或 Capsule Network）",
+        "approach": "使用可学习的 interest capsules 对序列进行聚类式编码，每个 capsule 表示一个潜在兴趣方向",
+        "expected_effect": "显著提升对兴趣突变和多兴趣用户的建模能力，改善惊喜推荐",
+        "risk": "增加参数量和推理延迟，需引入 interest pruning 机制",
+        "theoretical_basis": "User Behavior Sequences Revisited for Personalization (ComiRec, KDD'19)"
+      },
+      "expected_effect": "Recall@10 提升 8-12%，NDCG@10 提升 6-9%",
+      "risk": "训练稳定性下降，需调整学习率和 warm-up 策略"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "将绝对位置编码替换为相对时间间隔编码或可学习的时间衰减门控机制。",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "修改 PositionalEmbedding 输入，加入时间戳差值特征，输出动态位置偏置",
+        "approach": "引入 timestamp embedding layer，与 item embedding 融合后输入 encoder",
+        "expected_effect": "增强对行为时序密度变化的感知，提升突发行为预测能力",
+        "risk": "需要日志中补充精确时间戳，否则无法实施",
+        "theoretical_basis": "Time-Aware Recommendations via Generalized Matrix Factorization (TIMECARE, RecSys'20)"
+      },
+      "expected_effect": "对突变行为的 Recall@5 提升 15%+",
+      "risk": "数据依赖性强，若无时间戳则不可行"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在训练序列中保留重复物品，并设计重复行为增强任务（如重复预测 loss）",
+      "structural_change_detail": null,
+      "param_changes": {},
+      "expected_effect": "改善重复购买场景下的推荐准确性",
+      "risk": "可能增加噪声，需控制重复频率阈值"
+    },
+    {
+      "priority": 4,
+      "action_type": "parameter_change",
+      "description": "将 DNS 负采样改为混合采样：50% 全局均匀采样 + 50% 动态难负样本挖掘",
+      "param_changes": {
+        "negative_sampling_strategy": "hybrid_uniform_dns",
+        "hard_negative_ratio": 0.5,
+        "uniform_negative_ratio": 0.5
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解长尾物品训练不足，提升冷启动 item 的召回率",
+      "risk": "训练速度下降约 20%，需缓存难样本"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣架构无法建模用户兴趣突变和多兴趣并行，最关键的改进方向是进行结构修改，引入多兴趣编码器（如 ComiRec）以显式分离不同兴趣路径。",
+  "parse_success": true
+}

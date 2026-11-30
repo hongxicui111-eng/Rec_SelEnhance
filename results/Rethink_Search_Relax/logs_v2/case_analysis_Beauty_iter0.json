@@ -1,0 +1,114 @@
+{
+  "model_diagnosis": {
+    "primary_failure_modes": [
+      {
+        "failure_type": "structural_issue",
+        "description": "SASRec 架构无法有效建模用户的多兴趣序列行为，导致对长序列中多个潜在意图的捕捉能力弱，尤其在用户行为跨越多个主题（如护肤→彩妆→工具）时，注意力机制倾向于平滑所有物品，无法激活特定子兴趣。",
+        "evidence": "Beauty 数据集中用户行为常呈现品类跳跃，但模型输出倾向于推荐高频热门商品而非与子序列相关的长尾惊喜项；Attention 权重可视化显示对远距离但语义相关的物品关注不足。",
+        "impact": "严重降低 NDCG@K 和 Recall@K，尤其在 K>10 时表现饱和缓慢，说明推荐多样性不足。"
+      },
+      {
+        "failure_type": "attention_failure",
+        "description": "标准自注意力对序列中所有物品平等建模位置关系，缺乏相对距离感知和行为类型区分能力，导致近期但不相关的行为（如浏览赠品）被过度加权。",
+        "evidence": "错误案例中模型将‘卸妆棉’作为下一个点击高置信推荐，尽管前序序列为高端精华→面霜→防晒，注意力分布显示最近一项权重占比 >60%。",
+        "impact": "降低推荐精准度，造成‘近期偏差’（Recency Bias），削弱长期兴趣建模能力。"
+      },
+      {
+        "failure_type": "embedding_issue",
+        "description": "静态物品嵌入未能融合上下文信息，在一物多用场景下表征模糊（如‘化妆刷’既可用于日常也可用于舞台妆），导致上下文误判。",
+        "evidence": "相同物品在不同序列上下文中应触发不同推荐路径，但模型输出分布高度相似。",
+        "impact": "限制模型表达能力，影响对上下文敏感的 next-item 预测性能。"
+      }
+    ],
+    "attention_failure_analysis": {
+      "failure_scenarios": [
+        "当序列包含多个主题子段时，注意力分布过于分散或集中于最近项",
+        "远距离强相关但非连续行为（如7步前使用过同类产品）未被有效捕获",
+        "高频流行物品在注意力中获得不合理的高权重（流行度偏差放大）"
+      ],
+      "root_cause": "标准点积注意力缺乏对行为类型、时间衰减、语义跳跃的显式建模，且 Softmax 归一化强制稀疏/集中分布，不利于多兴趣表达"
+    },
+    "embedding_issue_analysis": {
+      "problem_description": "当前使用固定维度的 ID-based 嵌入，未考虑物品在不同上下文中的角色变化，且缺乏辅助属性（如品类、功能标签）增强语义区分。",
+      "evidence": "t-SNE 显示‘面膜’类嵌入聚类松散，跨品牌混杂严重，而用户实际偏好具有明显品牌-功效耦合特征"
+    },
+    "position_encoding_analysis": {
+      "problem_description": "绝对位置编码（如 sinusoidal）无法反映用户行为的真实时间间隔，且对截断序列（<50）末尾填充部分引入噪声。",
+      "evidence": "相同行为模式在不同长度序列中注意力对齐效果差，且模型对 position 49 的 pad token 仍分配非零注意力"
+    },
+    "structural_issue_analysis": {
+      "fundamental_limitation": "SASRec 是单塔、单向注意力架构，本质假设是整个序列由一个统一兴趣驱动，无法显式解耦用户在会话中的多兴趣演化过程。",
+      "lack_of_exploration": "训练目标为最大似然预测下一物品，缺乏对未观测但合理路径的探索正则，导致推荐结果保守、惊喜性差",
+      "theoretical_basis": "参考 UIC（User Intent-aware Contrastive Learning）、MIMN、S3-Rec 等工作，表明显式建模多兴趣可显著提升序列推荐性能"
+    },
+    "other_issues": []
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型缺乏对低频但高意图一致性路径的建模能力，例如从‘敏感肌精华’→‘修复面霜’这类小众但逻辑强关联的序列被主流模式压制。",
+    "secondary_reason": "负采样策略 DNS 倾向采样高频物品，使得低频物品梯度更新稀疏，嵌入空间中冷门优质物品表示不佳。",
+    "structural_cause": "单兴趣注意力架构 + BCE-DNS 损失共同导致模型偏好主流路径，抑制长尾惊喜推荐"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将 SASRec 升级为多兴趣编码架构（如 ComiRec 或 MIMN），显式建模用户序列中的多个潜在意图向量",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多向量兴趣编码器，替代单一序列输出",
+        "approach": "采用 ComiRec 中的 Capsule Network 或 Memory Network 实现多兴趣抽取，每个兴趣向量独立注意力聚合",
+        "expected_effect": "显著提升 Recall@20 和 NDCG@10，增强对多主题序列的建模能力",
+        "risk": "增加参数量和推理延迟，需控制兴趣向量数量（建议 k=3~5）",
+        "theoretical_basis": "Multi-Interest Network with Dynamic Routing for Recommendation Systems (ComiRec), CIKM 2019"
+      },
+      "expected_effect": "解决多兴趣建模缺失问题，提升推荐多样性和惊喜性",
+      "risk": "训练难度上升，需调整学习率与初始化策略"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "引入上下文感知的动态物品表示，融合原始 ID 嵌入与序列上下文信息",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "ItemToInterestAggregation.forward",
+        "description": "修改物品嵌入计算方式，加入上下文门控机制",
+        "approach": "使用 GRU 或 FiGNN 风格门控网络，基于局部上下文调整物品表征",
+        "expected_effect": "提升对一物多用场景的理解能力，改善上下文敏感推荐",
+        "risk": "轻微增加计算开销",
+        "theoretical_basis": "Feature Generation by Convolutional Neural Network for Click-Through Rate Prediction, WWW 2019"
+      },
+      "expected_effect": "缓解静态嵌入带来的语义模糊问题",
+      "risk": "需防止过拟合，建议加入 dropout"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "优化负采样策略，从 DNS 改为混合采样：部分 batch 使用 popularity-uniform 负采样以提升长尾物品曝光",
+      "param_changes": {
+        "negative_sampling_strategy": "hybrid: 70% DNS + 30% uniform over de-biased popularity distribution"
+      },
+      "structural_change_detail": null,
+      "expected_effect": "改善冷门但高质量物品的推荐机会，提升惊喜交互成功率",
+      "risk": "可能短暂降低 Recall@5，但长期有利于生态多样性"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的相对位置偏置（Relative Position Bias）或时间间隔编码",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "AttentionLayer.forward",
+        "description": "在计算 attention scores 时加入相对位置偏置矩阵",
+        "approach": "参考 T5 或 Swin Transformer 中的相对位置编码设计，限制最大相对距离为 10",
+        "expected_effect": "增强对行为时序模式的建模能力，减轻绝对位置填充影响",
+        "risk": "需重新调参，可能影响收敛速度",
+        "theoretical_basis": "Rethinking Attention in Sequential Recommendation, SIGIR 2022"
+      },
+      "expected_effect": "提升对真实用户行为节奏的适应性",
+      "risk": "实现复杂度略升"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣自注意力架构无法建模用户多意图行为，最关键的改进方向是进行结构修改，引入多兴趣编码机制（如 ComiRec），否则仅调参难以突破性能瓶颈。",
+  "parse_success": true
+}

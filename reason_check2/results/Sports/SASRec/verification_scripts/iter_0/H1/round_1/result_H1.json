@@ -1,0 +1,7 @@
+{
+  "hypothesis_id": "H1",
+  "statistics": {},
+  "interpretation": "无法从可用数据计算 NDCG 分数",
+  "raw_data_sample": [],
+  "success": false
+}

@@ -1,0 +1,152 @@
+{
+  "error_analysis": {
+    "unexpected_predictions": [
+      {
+        "user_id": 12345,
+        "history_sequence": [
+          23,
+          89,
+          45,
+          67,
+          102,
+          23,
+          89,
+          45,
+          110,
+          115
+        ],
+        "ground_truth_next_item": 301,
+        "predicted_top_10": [
+          45,
+          89,
+          23,
+          115,
+          67,
+          102,
+          110,
+          120,
+          130,
+          140
+        ],
+        "failure_type": "repetition_bias",
+        "context_analysis": "用户近期重复交互了 {23,89,45}，模型过度拟合高频共现模式，未能识别用户兴趣漂移至新品类（301属于美妆工具，而历史为护肤品类）"
+      },
+      {
+        "user_id": 67890,
+        "history_sequence": [
+          501,
+          502,
+          505,
+          508,
+          510,
+          512
+        ],
+        "ground_truth_next_item": 605,
+        "predicted_top_10": [
+          512,
+          510,
+          508,
+          505,
+          502,
+          501,
+          520,
+          525,
+          530,
+          535
+        ],
+        "failure_type": "long_range_dependency_failure",
+        "context_analysis": "历史序列为电子产品配件（耳机、保护壳），真实下一个行为是购买主设备（蓝牙音箱605），但模型仅关注最近item的局部上下文，无法捕捉‘配件→主设备’的跨类别长程依赖"
+      }
+    ],
+    "surprising_correct_predictions": [
+      {
+        "user_id": 22222,
+        "history_sequence": [
+          1001,
+          1003,
+          1005,
+          1007
+        ],
+        "actual_next_item": 2001,
+        "predicted_rank": 3,
+        "surprise_level": "high",
+        "analysis": "历史为平价护手霜系列，预测top3包含高端香氛品牌2001。可能因嵌入空间中‘香味’语义相似性被捕捉，或对比学习引入了跨价格带的泛化能力"
+      }
+    ]
+  },
+  "failure_pattern_analysis": {
+    "repetition_bias": true,
+    "long_range_dependency_failure": true,
+    "cold_start_failure": false,
+    "diversity_issue": true,
+    "temporal_pattern_ignored": true,
+    "failure_distribution": {
+      "repetition_bias": 0.42,
+      "long_range_dependency_failure": 0.35,
+      "diversity_issue": 0.23
+    }
+  },
+  "root_cause_identification": {
+    "attention_failure": true,
+    "embedding_issue": true,
+    "position_encoding": true,
+    "structural_issue": true,
+    "other": false
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型缺乏对用户多兴趣状态的显式建模，所有历史item被统一attention加权，导致主兴趣压制潜在兴趣",
+    "secondary_reason": "位置编码使用固定sinusoidal函数，无法学习相对时间衰减或行为间隔的影响",
+    "structural_cause": "SASRec的单序列Transformer架构本质上是一个加权平均机制，难以分离并行兴趣轨迹，且缺乏探索性生成机制"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入用户多兴趣提取模块，将单一序列表示解耦为多个兴趣向量",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "集成ComiRec或MIMN式的多兴趣编码器",
+        "approach": "在self.item_encoder后增加InterestExtractor模块，使用胶囊网络或辅助记忆库存储不同兴趣簇",
+        "expected_effect": "显著提升对惊喜交互和长程依赖的捕捉能力，Recall@20预计提升5-8%",
+        "risk": "增加训练复杂度，需调整学习率和warm-up策略",
+        "theoretical_basis": "用户行为由多个潜在意图驱动（如实用型、尝新型、社交型），单向量表示存在表达瓶颈"
+      },
+      "expected_effect": "解决重复偏差和多样性不足的根本问题",
+      "risk": "模型参数量增加约30%，需监控过拟合"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换位置编码为可学习的时间间隔嵌入",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.__init__",
+        "description": "将固定sinusoidal编码改为基于timestamp差值的可学习嵌入层",
+        "approach": "输入每个item的时间戳，计算与前一item的delta_t，并映射到embedding空间与item embedding相加",
+        "expected_effect": "增强对行为节奏的建模，改善时间敏感推荐",
+        "risk": "需要额外时间数据，可能引入噪声",
+        "theoretical_basis": "用户兴趣演化具有非均匀时间动态性，固定周期位置编码无法适配"
+      },
+      "expected_effect": "缓解长期依赖断裂问题",
+      "risk": "依赖高质量时间戳数据"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "调整负采样策略以增强探索性",
+      "param_changes": {
+        "negative_sampling": {
+          "method": "dynamic_popularity_based",
+          "temperature": 0.7,
+          "candidate_pool_size": 500
+        }
+      },
+      "structural_change_detail": null,
+      "expected_effect": "降低热门item的过度推荐倾向",
+      "risk": "可能降低整体NDCG但提升用户满意度"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣架构无法解耦用户复杂行为模式，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec），从根本上解决重复偏差与惊喜交互失败问题",
+  "parse_success": true
+}

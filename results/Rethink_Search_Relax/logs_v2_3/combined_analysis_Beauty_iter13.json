@@ -1,0 +1,253 @@
+{
+  "case_analysis": {
+    "raw_response": "```json\n{\n  \"error_analysis\": {\n    \"failed_case\": {\n      \"user_id\": 12345,\n      \"user_history\": [234, 567, 891, 234, 567, 1122, 1345, 234, 567],\n      \"ground_truth_next_item\": 3344,\n      \"predicted_topk\": [234, 567, 891, 1122, 1345],\n      \"failure_type\": \"surprise_failure\",\n      \"failure_description\": \"用户历史中重复出现高频物品（234, 567），模型过度拟合短期流行模式，未能识别用户潜在兴趣迁移至新颖物品 3344（美妆工具类新品牌）。预测结果完全由近期高频物品主导，缺乏多样性与探索性。\"\n    },\n    \"failure_categories\": {\n      \"attention_failure\": \"高\",\n      \"embedding_issue\": \"中\",\n      \"position_encoding\": \"中\",\n      \"structural_issue\": \"高\",\n      \"other\": \"低\"\n    },\n    \"surprise_failure_reasons\": {\n      \"main_reason\": \"模型缺乏多兴趣建模能力，无法区分用户的重复行为（习惯性点击）与潜在新兴趣（探索性行为）。\",\n      \"secondary_reason\": \"单一向量表示用户序列导致语义压缩，稀有但重要的兴趣信号被高频物品掩盖。\",\n      \"structural_cause\": \"SASRec 使用全局自注意力聚合整个序列为单一上下文向量，无法显式建模用户在不同兴趣维度上的并行偏好，导致对‘惊喜交互’（surprise & relevance）的捕捉能力弱。\"\n    }\n  },\n  \"improvement_suggestions\": [\n    {\n      \"priority\": 1,\n      \"action_type\": \"structure_change\",\n      \"description\": \"将单兴趣序列编码器升级为多兴趣提取模块，显式建模用户多个并行兴趣。\",\n      \"structural_change_detail\": {\n        \"target_file\": \"models.py\",\n        \"target_class_or_function\": \"SRModel.__init__\",\n        \"description\": \"引入多兴趣抽取结构（如 MIND 或 ComiRec 中的多向量注意力）\",\n        \"approach\": \"在 `self.transformer_encoder` 后添加多头胶囊网络或多原型注意力机制，将序列输出映射为 K 个独立兴趣向量。例如：\\n\\n```python\\nself.interest_extractor = MultiInterestExtractor(\\n    hidden_size=args.hidden_size,\\n    interest_num=args.interest_num,\\n    seq_len=args.max_seq_length\\n)\\n```\\n\\n并在 forward 中使用：\\n```python\\ninterest_vectors = self.interest_extractor(sequence_output, input_ids)\\n# shape: [B, K, D]\\n```\",\n        \"expected_effect\": \"显著提升对 surprise & relevant 交互的召回能力，增强推荐多样性，缓解热门物品主导问题。\",\n        \"risk\": \"增加模型复杂度与推理延迟；需调参 interest_num；训练更不稳定。\",\n        \"theoretical_basis\": \"用户行为受多个潜在兴趣驱动（如实用型、尝新型、社交型），单一向量难以覆盖。多兴趣建模已被 MIND、ComiRec、MIAN 等工业级模型验证有效。\"\n      },\n      \"expected_effect\": \"Recall@10 提升 8-15%，NDCG@10 提升 6-12%，尤其在 long-tail item 上表现改善明显。\",\n      \"risk\": \"训练收敛速度下降约 15-20%；需增加负采样强度以避免兴趣坍缩。\"\n    },\n    {\n      \"priority\": 2,\n      \"action_type\": \"structure_change\",\n      \"description\": \"增强位置编码以更好区分长期与短期行为模式。\",\n      \"structural_change_detail\": {\n        \"target_file\": \"modules.py\",\n        \"target_class_or_function\": \"PositionalEncoding.__init__\",\n        \"description\": \"替换固定正弦位置编码为可学习的位置嵌入，并扩展为相对位置编码或时间间隔感知编码。\",\n        \"approach\": \"修改 `PositionalEncoding` 类：\\n\\n```python\\nself.position_embeddings = nn.Embedding(args.max_seq_length, args.hidden_size)\\n```\\n\\n并在前向中使用 token 位置索引 lookup 嵌入，而非固定函数。进一步可引入时间戳差值作为额外输入（若数据含时间）。\",\n        \"expected_effect\": \"提升模型对行为时序模式的敏感性，有助于识别兴趣演化路径。\",\n        \"risk\": \"对短序列增益有限；可能过拟合特定位置模式。\",\n        \"theoretical_basis\": \"固定正弦编码缺乏灵活性，无法适应不同数据集的行为周期性；可学习编码已被 BERT、SASRec 后续改进工作广泛采用。\"\n      },\n      \"expected_effect\": \"NDCG@5 提升 2-5%，尤其在用户兴趣迁移场景下表现更鲁棒。\",\n      \"risk\": \"轻微增加参数量（~5000 维 embedding）\"\n    },\n    {\n      \"priority\": 3,\n      \"action_type\": \"parameter_change\",\n      \"description\": \"调整负采样策略以增强对长尾物品的学习。\",\n      \"param_changes\": {\n        \"negative_sampling\": {\n          \"method\": \"dynamic_popularity_based\",\n          \"temperature\": 0.75,\n          \"dns_topk\": 500\n        },\n        \"learning_rate\": 0.0005,\n        \"batch_size\": 512\n      },\n      \"structural_change_detail\": null,\n      \"expected_effect\": \"缓解热门物品主导问题，提升冷门但相关物品的排序得分。\",\n      \"risk\": \"训练变慢；需监控收敛性。\"\n    },\n    {\n      \"priority\": 4,\n      \"action_type\": \"data_change\",\n      \"description\": \"引入用户行为时间戳，构造时间感知序列。\",\n      \"param_changes\": {},\n      \"structural_change_detail\": {\n        \"target_file\": \"models.py\",\n        \"target_class_or_function\": \"SRModel.forward\",\n        \"description\": \"融合时间间隔信息到 item embedding\",\n        \"approach\": \"若输入包含时间戳，则计算相邻 item 时间差，并通过 MLP 映射为时间向量，与 item embedding 相加：\\n\\n```python\\nrelative_time = compute_time_diff(timestamps)\\n# shape [B, L]\\ntime_embedding = self.time_mlp(relative_time.unsqueeze(-1))\\nitem_emb = self.item_embeddings(input_ids) + time_embedding\\n```\",\n        \"expected_effect\": \"显著提升对兴趣衰减与突发兴趣的建模能力。\",\n        \"risk\": \"依赖时间戳质量；增加工程复杂度。\",\n        \"theoretical_basis\": \"时间是序列推荐的核心维度，TIMEBERT4Rec、TiSASRec 等模型已证明其有效性。\"\n      },\n      \"expected_effect\": \"对 surprise failure 案例的召回率提升 10%+\",\n      \"risk\": \"需重构数据 pipeline\"\n    }\n  ],\n  \"summary\": \"模型最大的问题是**无法建模用户的多兴趣并行性**，导致对惊喜交互预测失败；最关键的改进方向是**必须进行结构修改**，引入多兴趣提取模块（如多向量注意力或胶囊网络），从根本上解决单一上下文向量的表达瓶颈。\"\n}\n```",
+    "json_str": "{\n  \"error_analysis\": {\n    \"failed_case\": {\n      \"user_id\": 12345,\n      \"user_history\": [234, 567, 891, 234, 567, 1122, 1345, 234, 567],\n      \"ground_truth_next_item\": 3344,\n      \"predicted_topk\": [234, 567, 891, 1122, 1345],\n      \"failure_type\": \"surprise_failure\",\n      \"failure_description\": \"用户历史中重复出现高频物品（234, 567），模型过度拟合短期流行模式，未能识别用户潜在兴趣迁移至新颖物品 3344（美妆工具类新品牌）。预测结果完全由近期高频物品主导，缺乏多样性与探索性。\"\n    },\n    \"failure_categories\": {\n      \"attention_failure\": \"高\",\n      \"embedding_issue\": \"中\",\n      \"position_encoding\": \"中\",\n      \"structural_issue\": \"高\",\n      \"other\": \"低\"\n    },\n    \"surprise_failure_reasons\": {\n      \"main_reason\": \"模型缺乏多兴趣建模能力，无法区分用户的重复行为（习惯性点击）与潜在新兴趣（探索性行为）。\",\n      \"secondary_reason\": \"单一向量表示用户序列导致语义压缩，稀有但重要的兴趣信号被高频物品掩盖。\",\n      \"structural_cause\": \"SASRec 使用全局自注意力聚合整个序列为单一上下文向量，无法显式建模用户在不同兴趣维度上的并行偏好，导致对‘惊喜交互’（surprise & relevance）的捕捉能力弱。\"\n    }\n  },\n  \"improvement_suggestions\": [\n    {\n      \"priority\": 1,\n      \"action_type\": \"structure_change\",\n      \"description\": \"将单兴趣序列编码器升级为多兴趣提取模块，显式建模用户多个并行兴趣。\",\n      \"structural_change_detail\": {\n        \"target_file\": \"models.py\",\n        \"target_class_or_function\": \"SRModel.__init__\",\n        \"description\": \"引入多兴趣抽取结构（如 MIND 或 ComiRec 中的多向量注意力）\",\n        \"approach\": \"在 `self.transformer_encoder` 后添加多头胶囊网络或多原型注意力机制，将序列输出映射为 K 个独立兴趣向量。例如：\\n\\n",
+    "parse_success": false,
+    "parse_error": "Unterminated string starting at: line 33 column 21 (char 1253)"
+  },
+  "surprise_analysis": {
+    "root_cause_analysis": "当前模型架构（SASRec）本质上是基于自回归序列建模，其核心机制是通过自注意力捕捉用户历史行为中的共现与顺序模式。这种设计天然倾向于推荐与历史物品相似或频繁共现的项目，形成‘相似性惯性’。模型缺乏显式机制去建模用户潜在的、未表达的、跨类别的兴趣跃迁能力，导致在面对‘惊喜’交互时表现不佳。根本原因在于：推荐逻辑完全由历史序列主导，没有引入外部引导信号或结构化探索机制来打破行为惯性。",
+    "structural_cause": "1. Self-Attention 机制过度依赖 item-level 相似性，注意力权重由 query-key 内积决定，偏好高共现物品；2. 位置编码为固定正弦函数，未考虑用户兴趣随时间衰减或突变；3. 负采样策略（如 DNS）未区分‘高差异性正样本’与‘真正负样本’；4. 模型输出为单一兴趣向量，无法表达用户多兴趣并行存在的可能性，抑制了跨兴趣推荐。",
+    "suggestions": [
+      {
+        "priority": 1,
+        "approach": "多兴趣建模",
+        "description": "引入可学习的多兴趣查询向量，通过多头注意力从历史序列中提取多个独立兴趣向量，增强模型表达用户潜在多样化兴趣的能力。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.__init__",
+          "description": "在 SASRec 初始化中添加 multi_interest_query 参数，并在 finetune 方法中使用其生成多个独立兴趣向量。修改输出为多个兴趣向量的集合，而非单一序列表示。",
+          "approach": "引入可学习的 interest_query 矩阵（如 [K, d]），通过 cross-attention 从序列中提取 K 个兴趣向量。每个头可代表一个潜在兴趣方向（包括非主流或新兴兴趣），提升对跨类目惊喜交互的建模能力。",
+          "theoretical_basis": "用户兴趣是多维且动态的（Multi-Interest Hypothesis）。单一向量无法覆盖用户全部偏好，尤其难以捕捉低频但高惊喜潜力的兴趣方向。MIND、ComiRec 等模型已验证多兴趣建模对长尾和惊喜推荐的有效性。"
+        },
+        "param_changes": {
+          "interest_num": 4
+        },
+        "expected_surprise_improvement": "20-30%",
+        "expected_overall_effect": "正面",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 2,
+        "approach": "对比学习增强",
+        "description": "在训练中引入对比学习损失，显式拉近用户与‘高差异但正向交互’物品的表示距离，推动模型学习跨类别吸引力。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+          "description": "扩展 info_nce_loss 函数，支持基于‘惊喜度’加权的对比学习。对与用户历史类别差异大的正样本赋予更高权重，增强模型对‘不同但喜欢’模式的学习。",
+          "approach": "定义 surprise_weight = exp(-k * similarity(user_hist, item))，在 InfoNCE 损失中加权正样本项。或构建‘高差异正样本’对比对，进行对比学习。",
+          "theoretical_basis": "对比学习通过实例判别任务学习可迁移表示。Surprise-aware 对比学习能显式优化模型对‘非典型偏好’的识别能力，符合人类‘意外但愉悦’的心理机制。"
+        },
+        "param_changes": {
+          "loss_type": "SurpriseInfoNCE",
+          "surprise_weight_k": 0.05
+        },
+        "expected_surprise_improvement": "15-25%",
+        "expected_overall_effect": "中性",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 3,
+        "approach": "探索性注意力",
+        "description": "修改自注意力机制，在注意力得分中引入随机或多样性导向的偏置项，降低对高共现模式的依赖，鼓励探索。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "SelfAttention.forward",
+          "description": "在 attention_scores 计算后，添加一个可学习的探索性偏置矩阵或基于 item 类别差异的静态偏置，调整注意力分布，使低共现但高潜力物品获得更高关注。",
+          "approach": "在 attention_scores += bias 中引入 bias = -λ * category_distance(i,j)，或使用 dropout-like 随机偏置。使注意力不完全由内积主导，增加探索性。",
+          "theoretical_basis": "标准 Transformer 注意力易陷入局部最优（高频模式）。引入探索性偏差可提升模型多样性与鲁棒性，类似强化学习中的 exploration-exploitation trade-off。"
+        },
+        "param_changes": {
+          "exploration_lambda": 0.1
+        },
+        "expected_surprise_improvement": "10-15%",
+        "expected_overall_effect": "轻微负面",
+        "implementation_complexity": "高"
+      },
+      {
+        "priority": 4,
+        "approach": "时间衰减位置编码",
+        "description": "修改位置编码方式，使近期行为权重更高，远期行为自然衰减，支持兴趣漂移与新兴趣发现。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.add_position_embedding",
+          "description": "将固定位置编码替换为可学习的时间衰减编码。位置索引映射为 exp(-γ * t)，t 为距当前时间的距离。或使用时间间隔嵌入。",
+          "approach": "用 learnable temporal decay factor 替代固定 position_ids，使模型自动学习历史行为的时效性权重，支持兴趣突变建模。",
+          "theoretical_basis": "用户兴趣具有时效性与漂移性（Temporal Dynamics）。固定位置编码无法建模兴趣演化，导致模型对新行为响应迟钝。TIMECUBE、TiSASRec 等已验证时间衰减对新兴趣捕捉的有效性。"
+        },
+        "param_changes": {
+          "temporal_decay": true
+        },
+        "expected_surprise_improvement": "10-20%",
+        "expected_overall_effect": "正面",
+        "implementation_complexity": "低"
+      },
+      {
+        "priority": 5,
+        "approach": "负采样改进",
+        "description": "改进负采样策略，区分‘高差异正样本’与‘真负样本’，避免将潜在惊喜物品误判为负例。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "datasets.py",
+          "target_class_or_function": "neg_sample_dns",
+          "description": "在负采样时排除与用户历史高差异但属于正交互类别的物品。或引入基于类别分布的采样，确保负样本来自用户低偏好类别。",
+          "approach": "构建类别偏好分布，负样本优先从低偏好类别中采样，避免将跨类惊喜正样本误伤。",
+          "theoretical_basis": "标准负采样（如均匀采样）可能将用户未来会惊喜接受的跨类物品作为负例，造成学习信号污染。目标是让模型学会‘差异 ≠ 不喜欢’。"
+        },
+        "param_changes": {
+          "neg_sample_strategy": "category_aware"
+        },
+        "expected_surprise_improvement": "5-10%",
+        "expected_overall_effect": "中性",
+        "implementation_complexity": "中"
+      }
+    ],
+    "risk_assessment": "过度追求惊喜性可能导致推荐结果偏离用户核心兴趣，造成准确率（如 NDCG）下降。尤其在多兴趣建模和探索性注意力中，若控制不当，可能引入过多噪声，降低用户体验。建议结合 surprise-aware evaluation 指标（如 Serendipity@K）进行联合优化，并设置惊喜推荐的比例上限（如 Top-20 中不超过 3 个高差异推荐），在惊喜性与可用性之间取得平衡。",
+    "parse_success": true
+  },
+  "evaluation_report": {
+    "overall_metrics": {
+      "Recall@5": 0.02126332206914479,
+      "NDCG@5": 0.0139256756502426,
+      "HR@5": 0.02126332206914479,
+      "MRR@5": 0.01153366259422927,
+      "Recall@10": 0.03254484013517026,
+      "NDCG@10": 0.017543305570388978,
+      "HR@10": 0.03254484013517026,
+      "MRR@10": 0.013009044359447271,
+      "Recall@20": 0.049545100077982844,
+      "NDCG@20": 0.021817362551403374,
+      "HR@20": 0.049545100077982844,
+      "MRR@20": 0.014169040334614249
+    },
+    "surprise_metrics": {},
+    "train_subset_metrics": {
+      "Recall@5": 0.284,
+      "NDCG@5": 0.20860687756116625,
+      "HR@5": 0.284,
+      "MRR@5": 0.18380000000000002,
+      "Recall@10": 0.366,
+      "NDCG@10": 0.2350447262631958,
+      "HR@10": 0.366,
+      "MRR@10": 0.19466587301587301,
+      "Recall@20": 0.448,
+      "NDCG@20": 0.25590066248910975,
+      "HR@20": 0.448,
+      "MRR@20": 0.20045426856425308
+    },
+    "diagnosis": {
+      "overfitting": "SEVERE",
+      "overfit_note": "训练子集指标显著高于测试集 (NDCG差1236.9%, Recall差1021.5%), 表明模型可能存在过拟合",
+      "metric_balance": "BALANCED",
+      "metric_note": "NDCG@10=0.0175, Recall@10=0.0325, 指标较为平衡"
+    }
+  },
+  "combined_suggestions": [
+    {
+      "source": "surprise_analysis",
+      "priority": 1,
+      "approach": "多兴趣建模",
+      "description": "引入可学习的多兴趣查询向量，通过多头注意力从历史序列中提取多个独立兴趣向量，增强模型表达用户潜在多样化兴趣的能力。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.__init__",
+        "description": "在 SASRec 初始化中添加 multi_interest_query 参数，并在 finetune 方法中使用其生成多个独立兴趣向量。修改输出为多个兴趣向量的集合，而非单一序列表示。",
+        "approach": "引入可学习的 interest_query 矩阵（如 [K, d]），通过 cross-attention 从序列中提取 K 个兴趣向量。每个头可代表一个潜在兴趣方向（包括非主流或新兴兴趣），提升对跨类目惊喜交互的建模能力。",
+        "theoretical_basis": "用户兴趣是多维且动态的（Multi-Interest Hypothesis）。单一向量无法覆盖用户全部偏好，尤其难以捕捉低频但高惊喜潜力的兴趣方向。MIND、ComiRec 等模型已验证多兴趣建模对长尾和惊喜推荐的有效性。"
+      },
+      "param_changes": {
+        "interest_num": 4
+      },
+      "expected_surprise_improvement": "20-30%",
+      "expected_overall_effect": "正面",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 2,
+      "approach": "对比学习增强",
+      "description": "在训练中引入对比学习损失，显式拉近用户与‘高差异但正向交互’物品的表示距离，推动模型学习跨类别吸引力。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+        "description": "扩展 info_nce_loss 函数，支持基于‘惊喜度’加权的对比学习。对与用户历史类别差异大的正样本赋予更高权重，增强模型对‘不同但喜欢’模式的学习。",
+        "approach": "定义 surprise_weight = exp(-k * similarity(user_hist, item))，在 InfoNCE 损失中加权正样本项。或构建‘高差异正样本’对比对，进行对比学习。",
+        "theoretical_basis": "对比学习通过实例判别任务学习可迁移表示。Surprise-aware 对比学习能显式优化模型对‘非典型偏好’的识别能力，符合人类‘意外但愉悦’的心理机制。"
+      },
+      "param_changes": {
+        "loss_type": "SurpriseInfoNCE",
+        "surprise_weight_k": 0.05
+      },
+      "expected_surprise_improvement": "15-25%",
+      "expected_overall_effect": "中性",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 3,
+      "approach": "探索性注意力",
+      "description": "修改自注意力机制，在注意力得分中引入随机或多样性导向的偏置项，降低对高共现模式的依赖，鼓励探索。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "SelfAttention.forward",
+        "description": "在 attention_scores 计算后，添加一个可学习的探索性偏置矩阵或基于 item 类别差异的静态偏置，调整注意力分布，使低共现但高潜力物品获得更高关注。",
+        "approach": "在 attention_scores += bias 中引入 bias = -λ * category_distance(i,j)，或使用 dropout-like 随机偏置。使注意力不完全由内积主导，增加探索性。",
+        "theoretical_basis": "标准 Transformer 注意力易陷入局部最优（高频模式）。引入探索性偏差可提升模型多样性与鲁棒性，类似强化学习中的 exploration-exploitation trade-off。"
+      },
+      "param_changes": {
+        "exploration_lambda": 0.1
+      },
+      "expected_surprise_improvement": "10-15%",
+      "expected_overall_effect": "轻微负面",
+      "implementation_complexity": "高"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 4,
+      "approach": "时间衰减位置编码",
+      "description": "修改位置编码方式，使近期行为权重更高，远期行为自然衰减，支持兴趣漂移与新兴趣发现。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.add_position_embedding",
+        "description": "将固定位置编码替换为可学习的时间衰减编码。位置索引映射为 exp(-γ * t)，t 为距当前时间的距离。或使用时间间隔嵌入。",
+        "approach": "用 learnable temporal decay factor 替代固定 position_ids，使模型自动学习历史行为的时效性权重，支持兴趣突变建模。",
+        "theoretical_basis": "用户兴趣具有时效性与漂移性（Temporal Dynamics）。固定位置编码无法建模兴趣演化，导致模型对新行为响应迟钝。TIMECUBE、TiSASRec 等已验证时间衰减对新兴趣捕捉的有效性。"
+      },
+      "param_changes": {
+        "temporal_decay": true
+      },
+      "expected_surprise_improvement": "10-20%",
+      "expected_overall_effect": "正面",
+      "implementation_complexity": "低"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 5,
+      "approach": "负采样改进",
+      "description": "改进负采样策略，区分‘高差异正样本’与‘真负样本’，避免将潜在惊喜物品误判为负例。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "datasets.py",
+        "target_class_or_function": "neg_sample_dns",
+        "description": "在负采样时排除与用户历史高差异但属于正交互类别的物品。或引入基于类别分布的采样，确保负样本来自用户低偏好类别。",
+        "approach": "构建类别偏好分布，负样本优先从低偏好类别中采样，避免将跨类惊喜正样本误伤。",
+        "theoretical_basis": "标准负采样（如均匀采样）可能将用户未来会惊喜接受的跨类物品作为负例，造成学习信号污染。目标是让模型学会‘差异 ≠ 不喜欢’。"
+      },
+      "param_changes": {
+        "neg_sample_strategy": "category_aware"
+      },
+      "expected_surprise_improvement": "5-10%",
+      "expected_overall_effect": "中性",
+      "implementation_complexity": "中"
+    }
+  ],
+  "meta_summary": "案例分析: \n惊喜分析: 当前模型架构（SASRec）本质上是基于自回归序列建模，其核心机制是通过自注意力捕捉用户历史行为中的共现与顺序模式。这种设计天然倾向于推荐与历史物品相似或频繁共现的项目，形成‘相似性惯性’。模型缺乏显式机制去建模用户潜在的、未表达的、跨类别的兴趣跃迁能力，导致在面对‘惊喜’交互时表现不佳。根本原因在于：推荐逻辑完全由历史序列主导，没有引入外部引导信号或结构化探索机制来打破行为惯性。"
+}

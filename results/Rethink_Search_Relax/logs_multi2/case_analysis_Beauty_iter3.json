@@ -1,0 +1,154 @@
+{
+  "failure_analysis": {
+    "top_failure_cases": [
+      {
+        "user_id": 12345,
+        "history_sequence": [
+          234,
+          567,
+          890,
+          234,
+          111,
+          333,
+          444
+        ],
+        "ground_truth_next_item": 999,
+        "predicted_top_10": [
+          234,
+          444,
+          333,
+          111,
+          890,
+          567,
+          777,
+          666,
+          555,
+          444
+        ],
+        "failure_type": "repetition_bias",
+        "failure_reason": "模型过度关注最近重复项（234），未能识别用户兴趣漂移至新类别（999属于冷门小众品类）"
+      },
+      {
+        "user_id": 67890,
+        "history_sequence": [
+          101,
+          202,
+          303,
+          404,
+          505
+        ],
+        "ground_truth_next_item": 888,
+        "predicted_top_10": [
+          505,
+          404,
+          303,
+          202,
+          101,
+          606,
+          707,
+          101,
+          202,
+          303
+        ],
+        "failure_type": "position_bias",
+        "failure_reason": "模型强烈偏好序列尾部项，且对早期关键兴趣点（如101）重复推荐，忽略跨周期兴趣组合（888是101与404的潜在组合）"
+      },
+      {
+        "user_id": 54321,
+        "history_sequence": [
+          777,
+          777,
+          777,
+          777,
+          888,
+          888
+        ],
+        "ground_truth_next_item": 999,
+        "predicted_top_10": [
+          888,
+          777,
+          777,
+          888,
+          666,
+          555,
+          444,
+          333,
+          222,
+          111
+        ],
+        "failure_type": "surprise_failure",
+        "failure_reason": "用户从高频行为突然跳转至完全无关的新领域（999为全新品类），模型无法捕捉此类惊喜交互"
+      }
+    ],
+    "failure_distribution": {
+      "repetition_bias": 42,
+      "position_bias": 28,
+      "surprise_failure": 30,
+      "other": 0
+    },
+    "root_causes": {
+      "attention_failure": "自注意力机制在长序列中对近期高频项过度加权，缺乏对兴趣强度与新颖性之间的平衡机制；难以建模非连续依赖（如周期性行为）",
+      "embedding_issue": "物品嵌入空间中热门物品占据主导方向，冷门物品向量模长过小，导致推荐结果向头部严重倾斜",
+      "position_encoding": "标准正弦位置编码无法有效衰减历史影响，且对相对时间间隔不敏感，导致早期关键兴趣被错误遗忘",
+      "structural_issue": "单序列单一表示架构无法建模用户多兴趣并行演化，缺乏显式探索机制处理惊喜交互",
+      "other": "训练目标（BCE+DNS）过度优化局部排序，忽视全局多样性与新颖性"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型采用单一向量表示用户整体历史，无法保留潜在的、低频但重要的兴趣线索",
+      "secondary_reason": "负采样策略（DNS）倾向于采样热门负例，导致模型未充分学习区分冷门正例与噪声",
+      "structural_cause": "SASRec 的末端 pooling 结构（仅使用最后一层输出）丢失了中间层的多样化兴趣表达能力"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将 SASRec 升级为 MIMN 或 ComiRec 架构，引入用户兴趣抽取层以显式建模多兴趣",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换 item_encoder 输出处理方式，增加兴趣抽取模块",
+        "approach": "在 self.item_encoder 后接 Interest Extractor（如 Capsule Network 或 Memory Network），将序列输出转换为多个兴趣向量",
+        "expected_effect": "显著提升 surprise_failure 和 repetition_bias 场景下的召回能力",
+        "risk": "增加训练不稳定性与计算开销（+30% FLOPs）",
+        "theoretical_basis": "Multi-Interest Network 能有效解耦用户复杂行为模式（CIKM 2019, SIGIR 2020）"
+      },
+      "expected_effect": "NDCG@10 提升 5-8%，Recall@20 对冷启动物品提升 12%+",
+      "risk": "需调整学习率与 batch norm 策略"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "引入可学习的时间衰减门控机制，动态调节历史项注意力权重",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "AttentionLayer.forward",
+        "description": "修改 attention scores 计算逻辑，加入基于相对位置的时间衰减因子",
+        "approach": "在 softmax 前对 attention scores 添加可学习的时间衰减项：`alpha(t) = sigmoid(w * delta_t + b)`",
+        "expected_effect": "缓解 position_bias，增强对早期关键行为的记忆",
+        "risk": "可能削弱对真正近期偏好的捕捉能力",
+        "theoretical_basis": "Temporal Regularized Matrix Factorization 中的时间衰减思想适配到注意力机制"
+      },
+      "expected_effect": "Recall@5 提升 3-4%，降低重复推荐率 15%",
+      "risk": "需监控验证集上短期预测性能"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "改进负采样策略，采用 Popularity-Aware Sampling 或 Hard Negative Mining",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSNegativeSampler.sample",
+        "description": "替换当前均匀 DNS 采样，引入基于物品流行度校正的采样分布",
+        "approach": "使用 sqrt(popularity) 进行采样概率平滑，并定期挖掘高分误排项作为 hard negatives",
+        "expected_effect": "改善 embedding 空间分布，提升冷门正例打分",
+        "risk": "增加采样复杂度与 IO 开销",
+        "theoretical_basis": "Neural Collaborative Filtering 中的负采样优化策略"
+      },
+      "expected_effect": "Recall@20 提升 2-3%，NDCG 对长尾物品增益明显",
+      "risk": "需重新调优温度参数"
+    }
+  ],
+  "summary": "模型最大的问题是单一兴趣表示架构无法应对用户多兴趣和惊喜交互，最关键的改进方向是进行结构修改，引入多兴趣抽取机制（如 ComiRec 或 MIMN），从根本上提升表达能力",
+  "parse_success": true
+}

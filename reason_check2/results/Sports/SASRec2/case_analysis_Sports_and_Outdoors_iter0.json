@@ -1,0 +1,75 @@
+{
+  "error_patterns": {
+    "pattern_1": "语义断层与意图切换失败 (Semantic Discontinuity): 用户历史序列中包含多个不相关的品类 (如 'Bike Tire' -> 'Gun Holster' -> 'Tent')，模型无法识别当前的意图焦点。例如 Case 1 和 Case 3，历史混合了自行车、枪支、露营，模型预测时却混淆了品类，推荐了历史中出现过但非当前意图的热门物品 (如 Pellets, Knives)。",
+    "pattern_2": "短序列信息坍缩 (Short Context Collapse): 在历史交互长度小于 5 的 case 中 (如 Case 4, 10, 16)，模型表现极差。由于 Hidden Size 仅为 64 且 Dropout 高达 0.5，短序列的有效信息在编码过程中被过度噪声化，导致模型无法从少量样本中提取特征，转而依赖全局热门物品 (Popularity Bias)。",
+    "pattern_3": "重复购买与相似性失效 (Repetition & Similarity Failure): 即使目标物品与历史物品高度相似 (如 Case 16: 历史 Holster -> 目标 Holster)，模型仍未命中。这表明 Item Embedding 空间发生了坍缩 (Embedding Collision)，不同物品映射到了过于相似的向量，导致 Attention 机制无法区分细微差别。"
+  },
+  "model_bottleneck": {
+    "瓶颈 1": "信息容量瓶颈 (Information Bottleneck): Hidden Size 64 对于 Sports_and_Outdoors 这样品类跨度极大的数据集 (枪支、自行车、露营、健身) 严重不足。这导致 Item Embedding 无法编码足够的语义信息，不同品类的物品在向量空间发生混淆，Attention 计算时无法区分语义相关性。",
+    "瓶颈 2": "正则化过度破坏信号 (Over-Regularization Signal Destruction): Dropout 0.5 在序列推荐中过高，尤其是配合仅 2 层的网络。在短序列中，Dropout 可能直接 mask 掉关键的唯一交互项，导致模型学习不到有效模式，被迫退化为热门推荐。",
+    "瓶颈 3": "注意力机制缺乏语义引导 (Attention Lack of Semantic Guidance): 标准 SASRec 的 Self-Attention 仅基于 Item ID 的向量相似度计算权重。它无法感知 'Category' 层面的兼容性。当用户发生品类切换时 (如从 'Bike' 切换到 'Camping')，纯 ID 的 Attention 无法捕捉这种高阶语义转移，导致预测偏差。"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "平滑假设与异常检测缺失",
+    "secondary_reason": "对比学习温度参数未自适应",
+    "structural_cause": "模型架构基于'一致性假设'设计 (即下一物品是历史物品的加权平均)，缺乏对'序列突变'的建模能力。Attention 机制倾向于平滑历史噪声，从而抑制了惊喜交互 (通常表现为序列中的异常点) 的权重。"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入品类嵌入与门控注意力机制 (Category-Aware Gated Attention)",
+      "param_changes": {
+        "hidden_size": "建议从 64 提升至 256 (需配合结构修改)",
+        "dropout": "建议从 0.5 降至 0.1 (配合 LayerScale)"
+      },
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "SelfAttention.forward",
+        "description": "修改 Attention 分数计算逻辑，加入品类兼容性偏置 (Category Compatibility Bias)。",
+        "approach": "1. 在 models.py 的 SASRec 类中增加 self.category_embeddings。2. 在 modules.py 的 SelfAttention.forward 中增加 category_ids 输入。3. 计算 attention_scores 时，加上 category_ids 对应的兼容性矩阵偏置: attention_scores += category_bias[query_cat, key_cat]。",
+        "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+        "risk": "需要数据中包含 category 信息；增加少量计算开销。",
+        "theoretical_basis": "基于属性增强的序列推荐 (Attribute-Enhanced Sequential Recommendation)，利用侧边信息缓解 ID 嵌入的稀疏性。"
+      },
+      "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+      "risk": "需要数据中包含 category 信息；增加少量计算开销。"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "用 LayerScale 替换部分 Dropout 以稳定深层信号",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "EncoderLayer.__init__ & forward",
+        "description": "在残差连接处引入可学习的 LayerScale 参数，替代部分 Dropout 功能，防止短序列信号被噪声淹没。",
+        "approach": "1. 在 EncoderLayer.__init__ 中初始化 self.gamma_1 和 self.gamma_2 (nn.Parameter, 初始值为 1e-6)。2. 在 forward 中修改残差更新: hidden_states = attention_output + self.gamma_1 * (attention_output - hidden_states)。这允许模型在训练初期忽略残差分支，逐渐学习，避免 Dropout 直接丢弃关键短序列信息。",
+        "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+        "risk": "需要调整学习率；可能增加收敛时间。",
+        "theoretical_basis": "Going Deeper with Revisions (LayerScale), 用于稳定 Transformer 训练，特别适合小数据或短序列场景。"
+      },
+      "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+      "risk": "需要调整学习率；可能增加收敛时间。"
+    },
+    {
+      "priority": 3,
+      "action_type": "structure_change",
+      "description": "为 InfoNCE 损失增加投影头 (Projection Head)",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.__init__ & finetune",
+        "description": "在输出序列编码后增加一个非线性投影层，专门用于对比学习，解耦表示学习与下游预测。",
+        "approach": "1. 在 SASRec.__init__ 中添加 self.projection_head = nn.Sequential(nn.Linear(args.hidden_size, args.hidden_size), nn.GELU(), nn.Linear(args.hidden_size, args.hidden_size))。2. 在 finetune 返回前，对 sequence_output 通过 projection_head 处理后再计算 InfoNCE 损失。这防止 InfoNCE 过度优化原始 Embedding 而破坏主任务的特征表达。",
+        "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+        "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。",
+        "theoretical_basis": "SimCLR (Simple Framework for Contrastive Learning of Visual Representations), 投影头能防止信息坍缩，提升对比学习效果。"
+      },
+      "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+      "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。"
+    }
+  ],
+  "summary": "模型核心瓶颈在于过小的嵌入维度 (64) 与过强的 Dropout (0.5) 导致短序列信号坍缩，必须通过引入品类侧边信息 (结构修改) 和 LayerScale (结构修改) 来增强语义表达能力和训练稳定性，仅调参无法解决架构性缺陷。",
+  "parse_success": true
+}

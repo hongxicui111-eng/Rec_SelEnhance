@@ -1,0 +1,60 @@
+{
+  "strategies": [
+    {
+      "data_name": "用户级 NDCG@10 分数列表",
+      "data_type": "computed",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载测试数据与预测结果",
+          "description": "从 wrong_text_cases 中提取每个用户的 target_rank 和 predictions_ids，同时加载时间衰减模型的预测数据",
+          "output": "每个用户的预测列表和目标物品排名位置",
+          "dependencies": [
+            "wrong_text_cases",
+            "每个用户的预测 item IDs 列表 (时间衰减模型)"
+          ]
+        },
+        {
+          "step_name": "实现 NDCG@10 计算公式\"",
+          "description": "根据 NDCG 公式计算每个用户的 NDCG@10 分数：DCG@10 = sum(rel_i / log2(i+1)) for i in 1-10, NDCG = DCG/IDCG",
+          "output": "NDCG@10 计算函数",
+          "dependencies": []
+        },
+        {
+          "step_name": "计算基线 SASRec 用户级 NDCG@10",
+          "description": "对 wrong_text_cases 中每个用户，根据 target_rank 计算 NDCG@10 分数（target_rank<=10 则有贡献）\"",
+          "output": "基线模型用户级 NDCG@10 分数列表",
+          "dependencies": [
+            "加载测试数据与预测结果",
+            "实现 NDCG@10 计算公式"
+          ]
+        },
+        {
+          "step_name": "计算时间衰减模型用户级 NDCG@10",
+          "description": "对时间衰减模型预测数据中每个用户，根据 target_rank 计算 NDCG@10 分数\"",
+          "output": "时间衰减模型用户级 NDCG@10 分数列表",
+          "dependencies": [
+            "加载测试数据与预测结果",
+            "实现 NDCG@10 计算公式"
+          ]
+        },
+        {
+          "step_name": "合并与验证用户级分数",
+          "description": "将两个模型的用户级 NDCG@10 分数整合为列表，验证与 overall_metrics 中 aggregate NDCG@10 的一致性\"",
+          "output": "完整的用户级 NDCG@10 分数列表（包含两个模型）\"",
+          "dependencies": [
+            "计算基线 SASRec 用户级 NDCG@10",
+            "计算时间衰减模型用户级 NDCG@10",
+            "overall_metrics"
+          ]
+        }
+      ],
+      "total_steps": "5",
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "用户级 NDCG@10 分数列表"
+  ],
+  "estimated_total_steps": "5"
+}

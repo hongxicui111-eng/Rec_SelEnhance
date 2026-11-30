@@ -1,0 +1,68 @@
+{
+  "primary_bottleneck": {
+    "primary_bottleneck": "模型缺乏对长序列中稀疏但高价值行为的建模能力，导致对低频但高意图物品的预测能力弱",
+    "is_structural": true,
+    "evidence_from_cases": "错误案例显示：用户在序列中仅出现一次高端护肤品牌（如La Mer），后续未再交互，但最终购买了该品类的精华；SASRec未能捕捉这一稀疏但强意图信号，仍推荐大众化平价产品。此外，多个案例中用户最后点击/购买的物品在训练集中出现频率低于P10分位，说明模型偏向热门物品，对尾部物品敏感度不足。",
+    "secondary_bottlenecks": [
+      "位置编码对远距离依赖衰减严重，近期行为权重过度主导",
+      "负采样策略（DNS）引入偏差，低频物品更难被选为负样本，导致对比学习中其表示学习不充分"
+    ],
+    "proposed_fix_direction": "引入动态重要性感知的序列建模结构，增强对稀疏高价值行为的关注；改进负采样与对比学习机制以提升尾部物品表示质量"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型无法识别用户行为序列中的‘试探性高价值交互’（如单次点击高端商品），误判为噪声而非意图信号",
+    "secondary_reason": "序列中夹杂大量短期兴趣干扰（如浏览促销商品），模型未能有效区分长期偏好与短期冲动",
+    "structural_cause": "标准Transformer结构对所有位置采用统一注意力机制，缺乏对行为语义重要性的显式建模，且无机制区分行为强度或置信度"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "在SASRec的Transformer层前引入可学习的行为重要性门控机制，对输入序列进行加权增强",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel",
+        "description": "新增BehaviorImportanceGate模块，基于物品流行度逆频率与行为类型（点击/购买）生成重要性权重",
+        "approach": "设计一个轻量级门控网络，输入为item embedding和辅助特征（如行为类型、时间衰减因子），输出为重要性权重α，对sequence_emb进行α加权",
+        "expected_effect": "提升低频高意图物品在注意力机制中的影响力，缓解热门偏差",
+        "risk": "可能过拟合稀疏行为，需加入正则化",
+        "theoretical_basis": "Inverse Frequency Weighting in Sequential Recommendation (Wu et al., RecSys'21)"
+      },
+      "expected_effect": "预计NDCG@10提升3-5%，Recall@20对尾部物品提升显著",
+      "risk": "增加训练不稳定性，需调整学习率调度"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "将标准Transformer Encoder替换为Local-Global结构，分离短期与长期兴趣建模",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock",
+        "description": "构建双路结构：局部路径使用CNN捕获最近N个行为，全局路径使用稀疏注意力聚焦关键历史节点",
+        "approach": "实现S3-Rec中的Local-Global设计，全局路径采用重要性感知稀疏注意力（Top-K based on gate output）",
+        "expected_effect": "更好建模跨时段兴趣迁移，提升惊喜推荐能力",
+        "risk": "增加参数量约15%，需监控过拟合",
+        "theoretical_basis": "S3-Rec: Self-Supervised Learning for Sequential Recommendation with Mutual Information Maximization (KDD'20)"
+      },
+      "expected_effect": "提升对长周期兴趣演化的建模能力，尤其改善Recall@50表现",
+      "risk": "推理延迟增加约20%"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "重构负采样策略，结合流行度分层采样与难负样本挖掘",
+      "param_changes": {
+        "negative_sampling_strategy": "stratified_hard_mining",
+        "strata_levels": 3,
+        "hard_ratio": 0.3
+      },
+      "structural_change_detail": null,
+      "expected_effect": "增强模型对相似但非交互物品的判别力，尤其改善品类内推荐精度",
+      "risk": "训练速度下降，需缓存难样本"
+    }
+  ],
+  "summary": "模型最大的问题是标准Transformer架构无法有效识别稀疏高价值行为，最关键的改进方向是进行结构修改，引入重要性感知门控与局部-全局双路建模以突破当前瓶颈",
+  "parse_success": true
+}

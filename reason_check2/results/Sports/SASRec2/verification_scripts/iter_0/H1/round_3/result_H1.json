@@ -1,0 +1,54 @@
+{
+  "hypothesis_id": "H1",
+  "statistics": {
+    "short_seq_count": 24,
+    "long_seq_count": 26,
+    "short_seq_recall_mean": 0.0,
+    "long_seq_recall_mean": 0.0,
+    "short_seq_recall_std": 0.0,
+    "long_seq_recall_std": 0.0,
+    "relative_gap_percent": 0.0,
+    "t_statistic": NaN,
+    "p_value": NaN,
+    "hypothesis_confirmed": 0
+  },
+  "interpretation": "假设反驳:统计检验不显著 (p=nan) 或短序列表现不低于长序列 (差距 0.00%)",
+  "raw_data_sample": [
+    {
+      "user_id": 20267,
+      "seq_len": 3,
+      "target_id": 6659,
+      "recall_10": 0,
+      "group": "short"
+    },
+    {
+      "user_id": 8155,
+      "seq_len": 4,
+      "target_id": 1704,
+      "recall_10": 0,
+      "group": "short"
+    },
+    {
+      "user_id": 67246,
+      "seq_len": 3,
+      "target_id": 6454,
+      "recall_10": 0,
+      "group": "short"
+    },
+    {
+      "user_id": 5030,
+      "seq_len": 4,
+      "target_id": 709,
+      "recall_10": 0,
+      "group": "short"
+    },
+    {
+      "user_id": 41911,
+      "seq_len": 13,
+      "target_id": 8977,
+      "recall_10": 0,
+      "group": "long"
+    }
+  ],
+  "success": true
+}

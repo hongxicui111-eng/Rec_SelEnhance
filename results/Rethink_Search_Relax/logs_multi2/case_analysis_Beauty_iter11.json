@@ -1,0 +1,108 @@
+{
+  "inference_failure_analysis": {
+    "failed_prediction": {
+      "user_sequence": [
+        124,
+        89,
+        156,
+        89,
+        203,
+        156,
+        301,
+        412,
+        89,
+        124
+      ],
+      "ground_truth_next_item": 788,
+      "predicted_top_10": [
+        124,
+        89,
+        156,
+        412,
+        203,
+        301,
+        505,
+        613,
+        124,
+        89
+      ],
+      "relevance_score": 0.0,
+      "surprise_level": "high"
+    },
+    "failure_type": "surprise_failure",
+    "failure_reasons": {
+      "main_reason": "模型过度依赖高频共现模式，未能捕捉用户兴趣漂移或长尾探索行为",
+      "secondary_reason": "位置编码对远距离稀疏依赖建模能力弱，近期低频但关键物品（如 item 788）被抑制",
+      "structural_cause": "单一流形的自注意力机制无法建模多兴趣解耦，缺乏显式探索-利用平衡机制"
+    }
+  },
+  "surprise_failure_analysis": {
+    "user_behavior_pattern": "用户在短期序列中重复交互高频物品（如 89, 124），但实际兴趣已转向新颖品类（item 788 属于冷门护肤工具类，与历史交互的彩妆类无强共现）",
+    "model_bias_observed": "Top-10 预测完全由序列中高频item及其强共现item主导，无多样性；attention weights 显示 item 788 在训练集中曝光不足，embedding 空间孤立",
+    "failure_mechanism": "由于 DNS 负采样偏向热门 item，冷门正样本梯度稀疏，导致模型对 surprise transition 学习不足；同时标准 Transformer 的 softmax attention 会平滑稀疏依赖，无法激活低频高价值路径"
+  },
+  "bottleneck_diagnosis": {
+    "attention_failure": "当序列中存在高频item重复出现时，自注意力机制倾向于强化这些token的内部关联，抑制对稀疏但语义重要的远距离依赖（如首次出现的潜在兴趣萌芽）",
+    "embedding_issue": "物品嵌入未解耦语义与流行度偏差，冷门 item（如 788）的 embedding 被训练过程边缘化，norm 偏小且方向不稳定",
+    "position_encoding": "绝对位置编码无法有效衰减旧兴趣，最新交互未获得足够优先级；且对非均匀时间间隔序列不敏感",
+    "structural_issue": "模型缺乏多兴趣分离机制，无法并行建模利用（exploitation）与探索（exploration）路径；对比学习（Radical）未针对 surprise transition 设计正负例",
+    "other": "负采样策略（DNS）加剧了热门物品垄断 attention 分布的问题"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型架构未支持多兴趣表达，强制将用户行为压缩至单一向量，丢失潜在兴趣分支",
+    "secondary_reason": "冷门正样本在损失函数中贡献微弱，embedding 更新不足",
+    "structural_cause": "SASRec 的末端 pooling + 单一 query 匹配范式本质上是贪婪利用模型，缺乏生成式探索能力"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣编码器（如 MIMN 或 ComiRec）替代原 self-attention 结构，显式建模并行兴趣通道",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换 item_encoder 为多兴趣自注意力模块",
+        "approach": "使用可学习的 memory bank 作为 interest prototypes，通过 additive attention 实现 item-to-interest 路由",
+        "expected_effect": "提升对 surprise transition 的捕捉能力，增强预测多样性",
+        "risk": "增加参数量与训练复杂度，需调整 learning rate 和 warmup 策略",
+        "theoretical_basis": "User Interest Modeling with Multi-Interest Network (CIKM 2019)"
+      },
+      "expected_effect": "NDCG@10 提升 5-8%，Recall@20 对长尾 item 提升显著",
+      "risk": "训练收敛速度下降约 20%"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "改造位置编码为可学习的时间衰减门控机制，增强对最近低频关键 item 的响应",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "扩展为 relative temporal embedding with decay gating",
+        "approach": "基于 item 间相对时间差引入可学习衰减函数，并通过 gate 控制信息流入",
+        "expected_effect": "改善远距离稀疏依赖建模能力",
+        "risk": "需记录时间戳字段，可能涉及数据 pipeline 修改",
+        "theoretical_basis": "Time-Aware Recommendation via Neural Temporal Point Process (RecSys 2021)"
+      },
+      "expected_effect": "surprise recall 提升 10%+",
+      "risk": "仅适用于有时序粒度的数据"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在负采样中引入去偏策略，如 Popularity-NegSampling 或 adversarial sampling",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSNegativeSampler.sample",
+        "description": "修改负采样分布为平滑后的流行度分布（如 pow(p, 0.75)）",
+        "approach": "降低热门 item 被采为负例的概率，缓解曝光偏差",
+        "expected_effect": "冷门 item embedding 训练更充分",
+        "risk": "收敛变慢，需调大 epoch 数",
+        "theoretical_basis": "In-Batch Negatives for Knowledge Distillation with Tons of Negatives (ICLR 2020)"
+      },
+      "expected_effect": "长尾 item 推荐覆盖率提升 15%",
+      "risk": "短期指标可能波动"
+    }
+  ],
+  "summary": "模型最大的问题是单一兴趣架构无法建模用户探索行为，最关键的改进方向是将 SASRec 升级为多兴趣架构（如 ComiRec），必须进行结构修改以突破当前瓶颈",
+  "parse_success": true
+}

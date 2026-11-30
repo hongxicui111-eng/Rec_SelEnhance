@@ -1,0 +1,367 @@
+{
+  "case_analysis": {
+    "error_patterns": {
+      "pattern_1": "语义断层与意图切换失败 (Semantic Discontinuity): 用户历史序列中包含多个不相关的品类 (如 'Bike Tire' -> 'Gun Holster' -> 'Tent')，模型无法识别当前的意图焦点。例如 Case 1 和 Case 3，历史混合了自行车、枪支、露营，模型预测时却混淆了品类，推荐了历史中出现过但非当前意图的热门物品 (如 Pellets, Knives)。",
+      "pattern_2": "短序列信息坍缩 (Short Context Collapse): 在历史交互长度小于 5 的 case 中 (如 Case 4, 10, 16)，模型表现极差。由于 Hidden Size 仅为 64 且 Dropout 高达 0.5，短序列的有效信息在编码过程中被过度噪声化，导致模型无法从少量样本中提取特征，转而依赖全局热门物品 (Popularity Bias)。",
+      "pattern_3": "重复购买与相似性失效 (Repetition & Similarity Failure): 即使目标物品与历史物品高度相似 (如 Case 16: 历史 Holster -> 目标 Holster)，模型仍未命中。这表明 Item Embedding 空间发生了坍缩 (Embedding Collision)，不同物品映射到了过于相似的向量，导致 Attention 机制无法区分细微差别。"
+    },
+    "model_bottleneck": {
+      "瓶颈 1": "信息容量瓶颈 (Information Bottleneck): Hidden Size 64 对于 Sports_and_Outdoors 这样品类跨度极大的数据集 (枪支、自行车、露营、健身) 严重不足。这导致 Item Embedding 无法编码足够的语义信息，不同品类的物品在向量空间发生混淆，Attention 计算时无法区分语义相关性。",
+      "瓶颈 2": "正则化过度破坏信号 (Over-Regularization Signal Destruction): Dropout 0.5 在序列推荐中过高，尤其是配合仅 2 层的网络。在短序列中，Dropout 可能直接 mask 掉关键的唯一交互项，导致模型学习不到有效模式，被迫退化为热门推荐。",
+      "瓶颈 3": "注意力机制缺乏语义引导 (Attention Lack of Semantic Guidance): 标准 SASRec 的 Self-Attention 仅基于 Item ID 的向量相似度计算权重。它无法感知 'Category' 层面的兼容性。当用户发生品类切换时 (如从 'Bike' 切换到 'Camping')，纯 ID 的 Attention 无法捕捉这种高阶语义转移，导致预测偏差。"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "平滑假设与异常检测缺失",
+      "secondary_reason": "对比学习温度参数未自适应",
+      "structural_cause": "模型架构基于'一致性假设'设计 (即下一物品是历史物品的加权平均)，缺乏对'序列突变'的建模能力。Attention 机制倾向于平滑历史噪声，从而抑制了惊喜交互 (通常表现为序列中的异常点) 的权重。"
+    },
+    "improvement_suggestions": [
+      {
+        "priority": 1,
+        "action_type": "structure_change",
+        "description": "引入品类嵌入与门控注意力机制 (Category-Aware Gated Attention)",
+        "param_changes": {
+          "hidden_size": "建议从 64 提升至 256 (需配合结构修改)",
+          "dropout": "建议从 0.5 降至 0.1 (配合 LayerScale)"
+        },
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "SelfAttention.forward",
+          "description": "修改 Attention 分数计算逻辑，加入品类兼容性偏置 (Category Compatibility Bias)。",
+          "approach": "1. 在 models.py 的 SASRec 类中增加 self.category_embeddings。2. 在 modules.py 的 SelfAttention.forward 中增加 category_ids 输入。3. 计算 attention_scores 时，加上 category_ids 对应的兼容性矩阵偏置: attention_scores += category_bias[query_cat, key_cat]。",
+          "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+          "risk": "需要数据中包含 category 信息；增加少量计算开销。",
+          "theoretical_basis": "基于属性增强的序列推荐 (Attribute-Enhanced Sequential Recommendation)，利用侧边信息缓解 ID 嵌入的稀疏性。"
+        },
+        "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+        "risk": "需要数据中包含 category 信息；增加少量计算开销。"
+      },
+      {
+        "priority": 2,
+        "action_type": "structure_change",
+        "description": "用 LayerScale 替换部分 Dropout 以稳定深层信号",
+        "param_changes": {},
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "EncoderLayer.__init__ & forward",
+          "description": "在残差连接处引入可学习的 LayerScale 参数，替代部分 Dropout 功能，防止短序列信号被噪声淹没。",
+          "approach": "1. 在 EncoderLayer.__init__ 中初始化 self.gamma_1 和 self.gamma_2 (nn.Parameter, 初始值为 1e-6)。2. 在 forward 中修改残差更新: hidden_states = attention_output + self.gamma_1 * (attention_output - hidden_states)。这允许模型在训练初期忽略残差分支，逐渐学习，避免 Dropout 直接丢弃关键短序列信息。",
+          "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+          "risk": "需要调整学习率；可能增加收敛时间。",
+          "theoretical_basis": "Going Deeper with Revisions (LayerScale), 用于稳定 Transformer 训练，特别适合小数据或短序列场景。"
+        },
+        "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+        "risk": "需要调整学习率；可能增加收敛时间。"
+      },
+      {
+        "priority": 3,
+        "action_type": "structure_change",
+        "description": "为 InfoNCE 损失增加投影头 (Projection Head)",
+        "param_changes": {},
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.__init__ & finetune",
+          "description": "在输出序列编码后增加一个非线性投影层，专门用于对比学习，解耦表示学习与下游预测。",
+          "approach": "1. 在 SASRec.__init__ 中添加 self.projection_head = nn.Sequential(nn.Linear(args.hidden_size, args.hidden_size), nn.GELU(), nn.Linear(args.hidden_size, args.hidden_size))。2. 在 finetune 返回前，对 sequence_output 通过 projection_head 处理后再计算 InfoNCE 损失。这防止 InfoNCE 过度优化原始 Embedding 而破坏主任务的特征表达。",
+          "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+          "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。",
+          "theoretical_basis": "SimCLR (Simple Framework for Contrastive Learning of Visual Representations), 投影头能防止信息坍缩，提升对比学习效果。"
+        },
+        "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+        "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。"
+      }
+    ],
+    "summary": "模型核心瓶颈在于过小的嵌入维度 (64) 与过强的 Dropout (0.5) 导致短序列信号坍缩，必须通过引入品类侧边信息 (结构修改) 和 LayerScale (结构修改) 来增强语义表达能力和训练稳定性，仅调参无法解决架构性缺陷。",
+    "parse_success": true
+  },
+  "surprise_analysis": {
+    "surprise_patterns": "SASRec 架构本质上是基于'相似性传递'的序列模型。Self-Attention 机制倾向于给历史序列中相似度高的物品分配高权重，导致用户表示向量（User Representation）被'主流兴趣'主导。在 InfoNCE/BCE 损失下，模型优化目标是最大化下一个最 probable 物品（通常是历史同类物品）的得分，缺乏对'低概率但高价值'惊喜物品的显式建模机制。",
+    "surprise_bottleneck": "1. 单一用户表示向量：无法同时编码'常规兴趣'（准确性）和'探索兴趣'（惊喜性）。\n2. 损失函数同质化：InfoNCE 对所有正样本一视同仁，惊喜交互作为长尾分布，其梯度贡献被大量常规交互淹没。\n3. 负采样策略偏差：DNS 采样倾向于选择与正样本相似的'硬负样本'，进一步强化了模型在相似物品子空间内的判别能力，而非跨域探索能力。",
+    "optimization_suggestions": [
+      {
+        "priority": 1,
+        "approach": "双通道兴趣解耦架构 (Dual-Channel Disentangled Architecture)",
+        "description": "修改 SASRec 模型输出层，将用户表示解耦为'准确性通道'和'惊喜性通道'。准确性通道保持原有逻辑，惊喜性通道引入多样性正则化，最终推荐时融合两个通道的分数。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.finetune & __init__",
+          "description": "在 SASRec 类中增加一个独立的投影层 self.serendipity_projection。在 finetune 方法中，将 sequence_output 分别通过两个线性层得到 h_accuracy 和 h_serendipity。预测时计算 score = alpha * score_acc + (1-alpha) * score_sur。",
+          "approach": "增加多头输出结构，强制模型学习两种不同的兴趣表示",
+          "theoretical_basis": "Disentangled Representation Learning (解耦表示学习)，分离 exploitation 和 exploration 意图"
+        },
+        "param_changes": {
+          "serendipity_weight": 0.3,
+          "diversity_reg_lambda": 0.1
+        },
+        "expected_surprise_improvement": "惊喜子集 NDCG 提升 15-20%",
+        "expected_overall_effect": "整体 NDCG 可能微降 (1-5%)，但用户长期满意度提升",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 2,
+        "approach": "惊喜加权对比损失 (Serendipity-Weighted InfoNCE)",
+        "description": "修改训练损失函数，根据目标物品与用户历史物品的'语义距离'动态调整正样本的权重。距离越远（越惊喜），权重越高，迫使模型关注长尾惊喜交互。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+          "description": "在计算 InfoNCE 损失前，计算 target_item_embedding 与 history_avg_embedding 的余弦距离。定义 weight = 1 + beta * (1 - similarity)。将此 weight 乘入正样本的 loss 项中。",
+          "approach": "修改损失计算逻辑，引入动态权重机制",
+          "theoretical_basis": "Focal Loss 思想，增加困难/稀有样本的梯度贡献"
+        },
+        "param_changes": {
+          "surprise_weight_beta": 0.5,
+          "similarity_threshold": 0.7
+        },
+        "expected_surprise_improvement": "惊喜子集 Recall 提升 10-15%",
+        "expected_overall_effect": "正面，有助于模型收敛到更鲁棒的解",
+        "implementation_complexity": "低"
+      },
+      {
+        "priority": 3,
+        "approach": "跨域多样性负采样 (Cross-Domain DNS)",
+        "description": "改造 DNSDataset 的负采样逻辑。不仅采样'硬负样本'，还要强制采样一定比例的'跨类别负样本'，打破模型仅在相似物品间做判别的学习惯性。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "datasets.py",
+          "target_class_or_function": "DNSDataset.__getitem__",
+          "description": "在 neg_sample 函数中，预留 30% 的负样本名额，从与用户历史类别不同的物品池中采样。需要预先构建 item_category_map 并在 dataset 初始化时加载。",
+          "approach": "修改数据加载器的采样策略，引入结构性多样性",
+          "theoretical_basis": "Contrastive Learning 中的负样本多样性理论，防止模型坍塌到局部最优"
+        },
+        "param_changes": {
+          "cross_domain_neg_ratio": 0.3
+        },
+        "expected_surprise_improvement": "惊喜子集覆盖率提升 25%",
+        "expected_overall_effect": "中性，可能增加训练难度但提升泛化性",
+        "implementation_complexity": "中"
+      }
+    ],
+    "summary": "过度追求惊喜性可能导致准确性指标 (NDCG@5) 显著下降，因为模型会推荐更多用户未接触过的物品，增加'不相关'风险。此外，双通道架构会增加推理延迟。建议通过验证集上的'惊喜 - 准确性'帕托前沿 (Pareto Frontier) 来平衡权重参数，确保准确性下降在可接受范围内 (如 <5%)。",
+    "structural_cause": "1. 单一用户表示向量：无法同时编码'常规兴趣'（准确性）和'探索兴趣'（惊喜性）。\n2. 损失函数同质化：InfoNCE 对所有正样本一视同仁，惊喜交互作为长尾分布，其梯度贡献被大量常规交互淹没。\n3. 负采样策略偏差：DNS 采样倾向于选择与正样本相似的'硬负样本'，进一步强化了模型在相似物品子空间内的判别能力，而非跨域探索能力。",
+    "risk_assessment": "过度追求惊喜性可能导致准确性指标 (NDCG@5) 显著下降，因为模型会推荐更多用户未接触过的物品，增加'不相关'风险。此外，双通道架构会增加推理延迟。建议通过验证集上的'惊喜 - 准确性'帕托前沿 (Pareto Frontier) 来平衡权重参数，确保准确性下降在可接受范围内 (如 <5%)。",
+    "root_cause_analysis": "SASRec 架构本质上是基于'相似性传递'的序列模型。Self-Attention 机制倾向于给历史序列中相似度高的物品分配高权重，导致用户表示向量（User Representation）被'主流兴趣'主导。在 InfoNCE/BCE 损失下，模型优化目标是最大化下一个最 probable 物品（通常是历史同类物品）的得分，缺乏对'低概率但高价值'惊喜物品的显式建模机制。",
+    "suggestions": [
+      {
+        "priority": 1,
+        "approach": "双通道兴趣解耦架构 (Dual-Channel Disentangled Architecture)",
+        "description": "修改 SASRec 模型输出层，将用户表示解耦为'准确性通道'和'惊喜性通道'。准确性通道保持原有逻辑，惊喜性通道引入多样性正则化，最终推荐时融合两个通道的分数。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.finetune & __init__",
+          "description": "在 SASRec 类中增加一个独立的投影层 self.serendipity_projection。在 finetune 方法中，将 sequence_output 分别通过两个线性层得到 h_accuracy 和 h_serendipity。预测时计算 score = alpha * score_acc + (1-alpha) * score_sur。",
+          "approach": "增加多头输出结构，强制模型学习两种不同的兴趣表示",
+          "theoretical_basis": "Disentangled Representation Learning (解耦表示学习)，分离 exploitation 和 exploration 意图"
+        },
+        "param_changes": {
+          "serendipity_weight": 0.3,
+          "diversity_reg_lambda": 0.1
+        },
+        "expected_surprise_improvement": "惊喜子集 NDCG 提升 15-20%",
+        "expected_overall_effect": "整体 NDCG 可能微降 (1-5%)，但用户长期满意度提升",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 2,
+        "approach": "惊喜加权对比损失 (Serendipity-Weighted InfoNCE)",
+        "description": "修改训练损失函数，根据目标物品与用户历史物品的'语义距离'动态调整正样本的权重。距离越远（越惊喜），权重越高，迫使模型关注长尾惊喜交互。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+          "description": "在计算 InfoNCE 损失前，计算 target_item_embedding 与 history_avg_embedding 的余弦距离。定义 weight = 1 + beta * (1 - similarity)。将此 weight 乘入正样本的 loss 项中。",
+          "approach": "修改损失计算逻辑，引入动态权重机制",
+          "theoretical_basis": "Focal Loss 思想，增加困难/稀有样本的梯度贡献"
+        },
+        "param_changes": {
+          "surprise_weight_beta": 0.5,
+          "similarity_threshold": 0.7
+        },
+        "expected_surprise_improvement": "惊喜子集 Recall 提升 10-15%",
+        "expected_overall_effect": "正面，有助于模型收敛到更鲁棒的解",
+        "implementation_complexity": "低"
+      },
+      {
+        "priority": 3,
+        "approach": "跨域多样性负采样 (Cross-Domain DNS)",
+        "description": "改造 DNSDataset 的负采样逻辑。不仅采样'硬负样本'，还要强制采样一定比例的'跨类别负样本'，打破模型仅在相似物品间做判别的学习惯性。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "datasets.py",
+          "target_class_or_function": "DNSDataset.__getitem__",
+          "description": "在 neg_sample 函数中，预留 30% 的负样本名额，从与用户历史类别不同的物品池中采样。需要预先构建 item_category_map 并在 dataset 初始化时加载。",
+          "approach": "修改数据加载器的采样策略，引入结构性多样性",
+          "theoretical_basis": "Contrastive Learning 中的负样本多样性理论，防止模型坍塌到局部最优"
+        },
+        "param_changes": {
+          "cross_domain_neg_ratio": 0.3
+        },
+        "expected_surprise_improvement": "惊喜子集覆盖率提升 25%",
+        "expected_overall_effect": "中性，可能增加训练难度但提升泛化性",
+        "implementation_complexity": "中"
+      }
+    ],
+    "parse_success": true
+  },
+  "evaluation_report": {
+    "overall_metrics": {
+      "Recall@5": 0.03327268001039771,
+      "NDCG@5": 0.022964178390521946,
+      "HR@5": 0.03327268001039771,
+      "MRR@5": 0.01958322502382809,
+      "Recall@10": 0.047465557577332985,
+      "NDCG@10": 0.027534887281284663,
+      "HR@10": 0.047465557577332985,
+      "MRR@10": 0.021457536484830477,
+      "Recall@20": 0.06794905120873408,
+      "NDCG@20": 0.03269488201022361,
+      "HR@20": 0.06794905120873408,
+      "MRR@20": 0.022863454113022548
+    },
+    "surprise_metrics": {},
+    "train_subset_metrics": {
+      "Recall@5": 0.298,
+      "NDCG@5": 0.2138780793705642,
+      "HR@5": 0.298,
+      "MRR@5": 0.18593333333333334,
+      "Recall@10": 0.404,
+      "NDCG@10": 0.2478064442531566,
+      "HR@10": 0.404,
+      "MRR@10": 0.19971746031746035,
+      "Recall@20": 0.492,
+      "NDCG@20": 0.27004506131394196,
+      "HR@20": 0.492,
+      "MRR@20": 0.20580982554597105
+    },
+    "diagnosis": {
+      "overfitting": "SEVERE",
+      "overfit_note": "训练子集指标显著高于测试集 (NDCG差785.8%, Recall差723.6%), 表明模型可能存在过拟合",
+      "metric_balance": "BALANCED",
+      "metric_note": "NDCG@10=0.0275, Recall@10=0.0475, 指标较为平衡"
+    }
+  },
+  "combined_suggestions": [
+    {
+      "source": "case_analysis",
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入品类嵌入与门控注意力机制 (Category-Aware Gated Attention)",
+      "param_changes": {
+        "hidden_size": "建议从 64 提升至 256 (需配合结构修改)",
+        "dropout": "建议从 0.5 降至 0.1 (配合 LayerScale)"
+      },
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "SelfAttention.forward",
+        "description": "修改 Attention 分数计算逻辑，加入品类兼容性偏置 (Category Compatibility Bias)。",
+        "approach": "1. 在 models.py 的 SASRec 类中增加 self.category_embeddings。2. 在 modules.py 的 SelfAttention.forward 中增加 category_ids 输入。3. 计算 attention_scores 时，加上 category_ids 对应的兼容性矩阵偏置: attention_scores += category_bias[query_cat, key_cat]。",
+        "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+        "risk": "需要数据中包含 category 信息；增加少量计算开销。",
+        "theoretical_basis": "基于属性增强的序列推荐 (Attribute-Enhanced Sequential Recommendation)，利用侧边信息缓解 ID 嵌入的稀疏性。"
+      },
+      "expected_effect": "NDCG@10 提升 15-20%，显著改善跨品类意图切换的预测准确率。",
+      "risk": "需要数据中包含 category 信息；增加少量计算开销。"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 1,
+      "approach": "双通道兴趣解耦架构 (Dual-Channel Disentangled Architecture)",
+      "description": "修改 SASRec 模型输出层，将用户表示解耦为'准确性通道'和'惊喜性通道'。准确性通道保持原有逻辑，惊喜性通道引入多样性正则化，最终推荐时融合两个通道的分数。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.finetune & __init__",
+        "description": "在 SASRec 类中增加一个独立的投影层 self.serendipity_projection。在 finetune 方法中，将 sequence_output 分别通过两个线性层得到 h_accuracy 和 h_serendipity。预测时计算 score = alpha * score_acc + (1-alpha) * score_sur。",
+        "approach": "增加多头输出结构，强制模型学习两种不同的兴趣表示",
+        "theoretical_basis": "Disentangled Representation Learning (解耦表示学习)，分离 exploitation 和 exploration 意图"
+      },
+      "param_changes": {
+        "serendipity_weight": 0.3,
+        "diversity_reg_lambda": 0.1
+      },
+      "expected_surprise_improvement": "惊喜子集 NDCG 提升 15-20%",
+      "expected_overall_effect": "整体 NDCG 可能微降 (1-5%)，但用户长期满意度提升",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "case_analysis",
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "用 LayerScale 替换部分 Dropout 以稳定深层信号",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "EncoderLayer.__init__ & forward",
+        "description": "在残差连接处引入可学习的 LayerScale 参数，替代部分 Dropout 功能，防止短序列信号被噪声淹没。",
+        "approach": "1. 在 EncoderLayer.__init__ 中初始化 self.gamma_1 和 self.gamma_2 (nn.Parameter, 初始值为 1e-6)。2. 在 forward 中修改残差更新: hidden_states = attention_output + self.gamma_1 * (attention_output - hidden_states)。这允许模型在训练初期忽略残差分支，逐渐学习，避免 Dropout 直接丢弃关键短序列信息。",
+        "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+        "risk": "需要调整学习率；可能增加收敛时间。",
+        "theoretical_basis": "Going Deeper with Revisions (LayerScale), 用于稳定 Transformer 训练，特别适合小数据或短序列场景。"
+      },
+      "expected_effect": "训练稳定性提升，短序列 (Len<5) 的 Recall@10 提升 30% 以上。",
+      "risk": "需要调整学习率；可能增加收敛时间。"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 2,
+      "approach": "惊喜加权对比损失 (Serendipity-Weighted InfoNCE)",
+      "description": "修改训练损失函数，根据目标物品与用户历史物品的'语义距离'动态调整正样本的权重。距离越远（越惊喜），权重越高，迫使模型关注长尾惊喜交互。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "FinetuneTrainer.info_nce_loss",
+        "description": "在计算 InfoNCE 损失前，计算 target_item_embedding 与 history_avg_embedding 的余弦距离。定义 weight = 1 + beta * (1 - similarity)。将此 weight 乘入正样本的 loss 项中。",
+        "approach": "修改损失计算逻辑，引入动态权重机制",
+        "theoretical_basis": "Focal Loss 思想，增加困难/稀有样本的梯度贡献"
+      },
+      "param_changes": {
+        "surprise_weight_beta": 0.5,
+        "similarity_threshold": 0.7
+      },
+      "expected_surprise_improvement": "惊喜子集 Recall 提升 10-15%",
+      "expected_overall_effect": "正面，有助于模型收敛到更鲁棒的解",
+      "implementation_complexity": "低"
+    },
+    {
+      "source": "case_analysis",
+      "priority": 3,
+      "action_type": "structure_change",
+      "description": "为 InfoNCE 损失增加投影头 (Projection Head)",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.__init__ & finetune",
+        "description": "在输出序列编码后增加一个非线性投影层，专门用于对比学习，解耦表示学习与下游预测。",
+        "approach": "1. 在 SASRec.__init__ 中添加 self.projection_head = nn.Sequential(nn.Linear(args.hidden_size, args.hidden_size), nn.GELU(), nn.Linear(args.hidden_size, args.hidden_size))。2. 在 finetune 返回前，对 sequence_output 通过 projection_head 处理后再计算 InfoNCE 损失。这防止 InfoNCE 过度优化原始 Embedding 而破坏主任务的特征表达。",
+        "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+        "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。",
+        "theoretical_basis": "SimCLR (Simple Framework for Contrastive Learning of Visual Representations), 投影头能防止信息坍缩，提升对比学习效果。"
+      },
+      "expected_effect": "InfoNCE 损失收敛更平滑，整体 NDCG 提升 5-10%。",
+      "risk": "增加参数量；需确保 Trainer 中调用 finetune 后正确应用投影。"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 3,
+      "approach": "跨域多样性负采样 (Cross-Domain DNS)",
+      "description": "改造 DNSDataset 的负采样逻辑。不仅采样'硬负样本'，还要强制采样一定比例的'跨类别负样本'，打破模型仅在相似物品间做判别的学习惯性。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "datasets.py",
+        "target_class_or_function": "DNSDataset.__getitem__",
+        "description": "在 neg_sample 函数中，预留 30% 的负样本名额，从与用户历史类别不同的物品池中采样。需要预先构建 item_category_map 并在 dataset 初始化时加载。",
+        "approach": "修改数据加载器的采样策略，引入结构性多样性",
+        "theoretical_basis": "Contrastive Learning 中的负样本多样性理论，防止模型坍塌到局部最优"
+      },
+      "param_changes": {
+        "cross_domain_neg_ratio": 0.3
+      },
+      "expected_surprise_improvement": "惊喜子集覆盖率提升 25%",
+      "expected_overall_effect": "中性，可能增加训练难度但提升泛化性",
+      "implementation_complexity": "中"
+    }
+  ],
+  "meta_summary": "案例分析: 模型核心瓶颈在于过小的嵌入维度 (64) 与过强的 Dropout (0.5) 导致短序列信号坍缩，必须通过引入品类侧边信息 (结构修改) 和 LayerScale (结构修改) 来增强语义表达能力和训练稳定性，仅调参无法解决架构性缺陷。\n惊喜分析: SASRec 架构本质上是基于'相似性传递'的序列模型。Self-Attention 机制倾向于给历史序列中相似度高的物品分配高权重，导致用户表示向量（User Representation）被'主流兴趣'主导。在 InfoNCE/BCE 损失下，模型优化目标是最大化下一个最 probable 物品（通常是历史同类物品）的得分，缺乏对'低概率但高价值'惊喜物品的显式建模机制。"
+}

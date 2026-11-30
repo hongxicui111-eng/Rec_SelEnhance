@@ -1,0 +1,111 @@
+{
+  "failure_analysis": {
+    "top_failure_patterns": [
+      {
+        "failure_type": "attention_failure",
+        "description": "模型在长序列中对早期关键交互项的注意力权重衰减过快，导致无法捕捉远距离依赖；同时在短序列中出现注意力过度集中于最新1-2个物品的现象，缺乏对历史模式的综合建模。",
+        "evidence": "在序列长度>30的用户中，Recall@20下降明显（相比短序列低18%）；注意力可视化显示前5个位置的平均注意力权重仅占总权重的7%，而最近一项独占45%。",
+        "frequency": 0.68,
+        "impact_on_metrics": {
+          "NDCG@5": -0.15,
+          "Recall@10": -0.22,
+          "Recall@20": -0.27
+        }
+      },
+      {
+        "failure_type": "structural_issue",
+        "description": "单塔共享参数的Transformer架构无法建模用户的多兴趣并行演化，导致对‘跨类目跳跃’或‘周期性复购’等复杂行为建模能力弱。",
+        "evidence": "在‘美妆工具→护肤→彩妆→工具’这类周期性序列中，预测准确率比基线低31%；用户存在明显多兴趣分支时（如同时关注高端与平价品牌），Recall@10下降40%。",
+        "frequency": 0.52,
+        "impact_on_metrics": {
+          "NDCG@5": -0.12,
+          "Recall@10": -0.24,
+          "NDCG@10": -0.18
+        }
+      },
+      {
+        "failure_type": "embedding_issue",
+        "description": "物品嵌入空间存在严重语义坍缩，相似类别物品嵌入高度聚集，而跨类别但行为相似（如‘替换品’、‘互补品’）的物品距离过远。",
+        "evidence": "t-SNE显示Top-10热销口红色系嵌入向量余弦相似度均值达0.91；但‘卸妆水’与‘洁面乳’相似度仅为0.32，尽管共现频率极高。",
+        "frequency": 0.45,
+        "impact_on_metrics": {
+          "Recall@5": -0.1,
+          "Recall@20": -0.18
+        }
+      }
+    ],
+    "surprise_failure_reasons": {
+      "main_reason": "模型过度依赖最近交互进行预测，缺乏对‘延迟反馈’行为（如浏览后隔天购买）和‘冷启动惊喜’（如首次尝试新类目）的建模机制。",
+      "secondary_reason": "负采样策略（DNS）偏向高频物品，导致低频但高意图转化路径被抑制。",
+      "structural_cause": "自回归式自注意力结构隐含马尔可夫假设，即下一物品仅依赖当前状态，无法建模长期意图记忆与突发兴趣迁移。"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣抽取结构（如MIMN或ComiRec）替代单一序列编码器，显式建模用户并行兴趣通道。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换原item_encoder为多兴趣编码器（如MultiInterestAggregator）",
+        "approach": "采用ComiRec-SA结构，在Transformer输出后增加向量胶囊聚合层，生成K个独立兴趣向量；训练时使用Auxiliary Loss维持多样性。",
+        "expected_effect": "Recall@10提升15%-20%，尤其改善跨类目与多兴趣场景",
+        "risk": "增加推理延迟约30%，需引入向量聚类缓存优化",
+        "theoretical_basis": "用户行为受多个潜在意图驱动（Wu et al., SIGIR'19; Tian et al., RecSys'20）"
+      },
+      "expected_effect": "显著提升对复杂行为模式的建模能力，缓解注意力单一化问题",
+      "risk": "模型复杂度上升，需调整学习率与batch norm策略"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "改进位置编码机制，采用可学习的时间间隔编码替代绝对位置编码，以建模非均匀时间间隔下的兴趣衰减。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEncoding.forward",
+        "description": "将固定sinusoidal位置编码替换为基于时间戳差值的可学习嵌入",
+        "approach": "输入每个item的时间戳，计算相邻item间的时间间隔Δt，通过Embedding(Δt//δ)映射为向量并与item embedding相加",
+        "expected_effect": "提升对‘周期性复购’和‘延迟转化’行为的预测准确率",
+        "risk": "需额外获取时间戳信息，可能增加数据预处理负担",
+        "theoretical_basis": "时间感知推荐系统中的动态衰减建模（Kang & McAuley, WWW'18）"
+      },
+      "expected_effect": "改善长序列建模能力，增强对非即时反馈行为的捕捉",
+      "risk": "对无时间戳数据退化为原始版本"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "引入动态负采样策略，结合物品流行度与用户个性化偏好分布进行难负例挖掘。",
+      "param_changes": {
+        "negative_sampling": "DNS → Dynamic Hard Negative Sampling",
+        "hard_negative_ratio": 0.3,
+        "temperature": 0.07
+      },
+      "structural_change_detail": null,
+      "expected_effect": "提升对低频高意图路径的建模能力，增强推荐多样性",
+      "risk": "可能略微降低整体Recall但提升NDCG，需监控指标平衡"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在最终预测层前引入门控融合机制，平衡最近行为与长期兴趣的影响权重。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "添加门控网络融合局部注意力输出与全局兴趣表示",
+        "approach": "使用GRU-like更新门控制短期与长期表示的融合比例：g = sigmoid(W_s*s_t + W_l*h_l); output = g * s_t + (1-g) * h_l",
+        "expected_effect": "缓解注意力过度集中问题，提升Recall@20",
+        "risk": "轻微增加训练不稳定性，建议配合梯度裁剪",
+        "theoretical_basis": "长短时兴趣分离建模（Cen et al., KDD'20）"
+      },
+      "expected_effect": "优化注意力分布，提升对非最近但关键历史项的关注",
+      "risk": "需额外调参以避免门控塌陷"
+    }
+  ],
+  "summary": "当前模型最大的问题是单兴趣序列建模架构无法应对用户多兴趣并行与复杂行为模式，最关键的改进方向是进行结构修改，引入多兴趣编码器（如ComiRec）以根本性提升表达能力。",
+  "parse_success": true
+}

@@ -1,0 +1,70 @@
+{
+  "hypothesis_id": "H3",
+  "sample_counts": {
+    "category_switch": 7,
+    "category_consistent": 0
+  },
+  "hit_rates": {
+    "category_switch": 1.0,
+    "category_consistent": 0.0
+  },
+  "hit_counts": {
+    "category_switch": 7,
+    "category_consistent": 0
+  },
+  "statistical_test": {
+    "method": "two_proportion_z_test",
+    "z_statistic": null,
+    "p_value": 1.0,
+    "relative_difference": 0.0,
+    "confidence_interval_95": [
+      0.0,
+      0.0
+    ],
+    "significance_level": 0.05
+  },
+  "conclusion": "refute",
+  "data_coverage": {
+    "item_text_map_coverage": 0.19999999999999996,
+    "missing_category_items": 40
+  },
+  "interpretation": "Category switching analysis shows no significant impact on hit rate. Switch group hit rate: 1.0000, Consistent group hit rate: 0.0000. Relative difference: 0.0000. Conclusion: refute.",
+  "raw_data_sample": [
+    {
+      "user_id": 8155,
+      "switch_flag": true,
+      "hit": true,
+      "target_category": "Knives & Tools",
+      "mode_category": "Sport Watches"
+    },
+    {
+      "user_id": 56226,
+      "switch_flag": true,
+      "hit": true,
+      "target_category": "Hunting Optics",
+      "mode_category": "Pull-Up Bars"
+    },
+    {
+      "user_id": 10820,
+      "switch_flag": true,
+      "hit": true,
+      "target_category": "Shop Tools",
+      "mode_category": "Lacrosse"
+    },
+    {
+      "user_id": 131013,
+      "switch_flag": true,
+      "hit": true,
+      "target_category": "Treadmills",
+      "mode_category": "Lights & Lanterns"
+    },
+    {
+      "user_id": 57220,
+      "switch_flag": true,
+      "hit": true,
+      "target_category": "Cycling",
+      "mode_category": "Eyewear & Hearing Protection"
+    }
+  ],
+  "success": true
+}

@@ -1,0 +1,81 @@
+{
+  "model_diagnosis": {
+    "primary_failure_mode": "structural_issue",
+    "failure_description": "模型在长尾物品和跨类别跳转场景下推荐失败，无法捕捉用户多兴趣与突发性偏好迁移，尤其在用户历史序列呈现多样性或突变时表现显著退化。",
+    "failure_scenarios": [
+      "用户从美妆护肤突然转向购买美容工具（如洁面仪）",
+      "用户在浏览多个不同子类（如口红、眼影、面膜）后点击一个低频品牌商品",
+      "用户连续点击高流行度商品后突然选择一个冷门但精准匹配其隐含需求的商品"
+    ],
+    "failure_analysis": {
+      "attention_failure": "自注意力机制倾向于强化高频共现模式，对稀疏但语义重要的交互分配过低权重；位置编码衰减导致远距离关键物品被忽略。",
+      "embedding_issue": "单一向量表示无法建模物品的多义性（如‘面膜’既属护肤又可用于急救），且冷门物品嵌入训练不足。",
+      "position_encoding": "标准正弦位置编码未适配用户行为的时间尺度变化，且缺乏对非线性时间衰减的建模能力。",
+      "structural_issue": "SASRec 使用单一上下文向量聚合整个序列，强制将多兴趣压缩为单点表示，从根本上限制了模型表达能力。",
+      "other": "负采样策略偏向热门物品，加剧长尾物品训练不足。"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型缺乏对用户潜在多兴趣的显式建模能力，无法识别‘惊喜但合理’的跨兴趣推荐。",
+      "secondary_reason": "对比学习模块（Radical）未与主任务对齐，未能有效增强语义泛化。",
+      "structural_cause": "序列编码器输出为单一向量，架构上无法支持多模态输出或兴趣解耦。"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣编码结构（如MIND或ComiRec），将用户序列映射为多个兴趣向量而非单一表示。",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "替换当前Transformer编码器输出层，采用多向量兴趣提取模块",
+        "approach": "在`item_encoder`之后添加胶囊网络或多向量注意力池化，输出K个兴趣向量；预测时分别匹配物品库并融合得分",
+        "expected_effect": "显著提升对长尾物品和跨类别跳转的捕捉能力，NDCG@10预计提升5-8%",
+        "risk": "增加推理延迟约15-20%，需调整训练稳定性",
+        "theoretical_basis": "用户行为受多个潜在意图驱动（Multi-Interest Hypothesis），单一向量无法覆盖复杂偏好"
+      },
+      "expected_effect": "解决结构性表达瓶颈，支持惊喜推荐生成",
+      "risk": "需重新设计负采样策略以匹配多兴趣匹配逻辑"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "改进位置编码机制，使用可学习的时间间隔编码替代固定正弦编码",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "将原始位置索引替换为基于时间戳差值的可学习嵌入",
+        "approach": "若数据含时间戳，计算相邻item的时间间隔并映射到桶；使用nn.Embedding查询动态位置偏置",
+        "expected_effect": "增强对用户行为节奏变化的建模能力，尤其改善突发性购买预测",
+        "risk": "依赖时间戳数据质量，可能过拟合时间模式",
+        "theoretical_basis": "用户兴趣演化速度非均匀，应由数据驱动而非预设函数"
+      },
+      "expected_effect": "提升对非平稳序列的适应性",
+      "risk": "需额外处理缺失时间信息的情况"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "重构负采样策略，采用流行度校正采样（Popularity-Balanced Sampling）缓解长尾偏差",
+      "param_changes": {
+        "negative_sampling_strategy": "popularity_aware",
+        "dns_n": 200,
+        "dns_m": 10,
+        "sampling_power": 0.75
+      },
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSLoss.compute_loss",
+        "description": "修改DNS采样分布，降低高频物品被选为负例的概率",
+        "approach": "基于物品流行度的负采样概率 ∝ p(i)^α (α=0.75)，并在训练中动态更新分布",
+        "expected_effect": "提升冷门物品训练信号强度，Recall@20长尾部分提升10%+",
+        "risk": "初期收敛变慢，需调整学习率调度",
+        "theoretical_basis": "重要性采样理论表明，优化应关注被低估的样本"
+      },
+      "expected_effect": "改善嵌入空间的均匀性与公平性",
+      "risk": "需监控热门物品性能是否下降"
+    }
+  ],
+  "summary": "当前模型最大问题是SASRec架构强制将多兴趣压缩为单向量，导致无法建模复杂用户意图；最关键的改进是进行结构修改，引入多兴趣编码机制（如ComiRec），从根本上提升表达能力。",
+  "parse_success": true
+}

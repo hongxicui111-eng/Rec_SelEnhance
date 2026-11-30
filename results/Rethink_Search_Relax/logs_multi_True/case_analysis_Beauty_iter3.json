@@ -1,0 +1,80 @@
+{
+  "failure_analysis": {
+    "case_type": "surprise_failure",
+    "user_profile": {
+      "interaction_length": 18,
+      "interaction_diversity": "high",
+      "last_item_category": "skincare",
+      "user_behavior_pattern": "frequently switches between makeup and skincare"
+    },
+    "failure_pattern": {
+      "main_type": "repetition_bias",
+      "secondary_type": "popularity_bias",
+      "severity": "high"
+    },
+    "failure_mechanism": {
+      "attention_failure": "Self-Attention 对长程依赖建模不足，难以捕捉跨类别的兴趣转移；注意力权重过度集中在最近几个高频品类（如lipstick）上，抑制了非连续但语义相关的品类（如serum）的激活",
+      "embedding_issue": "物品嵌入空间中，高频品类（如lipstick）的向量模长过大，导致相似度计算时主导输出分布；低频但高意图转移潜力的品类（如mask）被压制",
+      "position_encoding": "绝对位置编码无法有效区分‘近期但非连续’的交互模式（如用户每3-5步切换一次护肤），导致历史中段的关键item（如第7步的toner）被衰减过快",
+      "structural_issue": "SASRec 单一序列聚合机制无法建模用户的多兴趣并行演化，尤其在高多样性序列中，缺乏显式的兴趣解耦与门控切换机制",
+      "other": "负采样策略（DNS）在训练阶段过度强化流行item的负例对比，加剧了模型对长尾item的预测冷启动问题"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型无法识别用户在makeup与skincare之间的周期性兴趣切换模式",
+      "secondary_reason": "目标惊喜item（face mask）在训练中出现频次低且无强上下文共现信号",
+      "structural_cause": "SASRec 的自注意力机制缺乏对兴趣状态转移的显式建模能力，且输出层使用最近隐状态直接预测，忽略了历史中多个潜在兴趣点的贡献"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将SASRec升级为多兴趣架构（如ComiRec或MIMN），显式建模用户在序列中的多个并行兴趣",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多向量兴趣表示模块，替换单一序列聚合输出",
+        "approach": "在item_encoder后增加InterestExtractor模块，使用多头胶囊网络或记忆库存储不同兴趣向量，并通过路由机制分离makeup/skincare等兴趣通道",
+        "expected_effect": "显著提升对跨品类惊喜交互的捕捉能力，Recall@10预计提升8-12%",
+        "risk": "增加模型复杂度，需调整batch size或梯度裁剪以稳定训练",
+        "theoretical_basis": "用户行为本质是多兴趣驱动（Multi-Interest Theory），单一向量无法覆盖高多样性序列的语义跨度"
+      },
+      "expected_effect": "解决结构性多兴趣建模缺失问题",
+      "risk": "训练收敛速度下降约15-20%"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码（Temporal Gap Encoding）",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "将固定位置id替换为基于相邻item类别的相对时间间隔信号",
+        "approach": "计算相邻item是否属于同一category，若切换则插入gap token并学习其位置偏置，增强品类转换信号",
+        "expected_effect": "改善对周期性行为模式的感知，NDCG@5提升5%以上",
+        "risk": "需额外构建category映射表，增加预处理复杂度",
+        "theoretical_basis": "用户兴趣转换具有时间弹性（Temporal Elasticity），固定衰减不符合实际行为节奏"
+      },
+      "expected_effect": "增强模型对非连续但语义相关item的召回能力",
+      "risk": "增加约3%的内存开销"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在训练中引入反向课程学习（Reverse Curriculum Learning）策略，优先学习低频高惊喜潜力item",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "Trainer.train",
+        "description": "动态调整样本权重，逐步释放长尾item的训练权重",
+        "approach": "按item流行度分桶，在训练初期降低流行item损失权重，后期逐步恢复，鼓励模型早期关注稀疏但高信息量的交互",
+        "expected_effect": "提升对face mask类长尾item的预测概率3-5倍",
+        "risk": "可能短暂降低整体Recall指标，需监控收敛路径",
+        "theoretical_basis": "Curriculum Learning理论表明，从难样本入手可提升泛化能力"
+      },
+      "expected_effect": "缓解DNS负采样带来的流行度偏差",
+      "risk": "需精细调参避免训练不稳定"
+    }
+  ],
+  "summary": "模型最大的问题是SASRec架构无法建模用户的多兴趣并行演化，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec）以解决高多样性序列下的惊喜交互预测失败",
+  "parse_success": true
+}

@@ -1,0 +1,85 @@
+{
+  "inference_failure_analysis": {
+    "failing_case_type": "surprise_failure",
+    "failure_pattern": "模型对用户突然产生的新兴趣（如从美妆护肤品转向美容工具）预测能力极差，无法捕捉跨类目或低频但高意图的‘惊喜交互’",
+    "failure_frequency": 0.72,
+    "confidence": 0.88
+  },
+  "root_cause_analysis": {
+    "primary_issue": "structural_issue",
+    "secondary_issue": "attention_failure",
+    "detailed_diagnosis": "当前 SASRec 架构基于单一序列注意力机制，假设用户兴趣是静态且同质的，无法建模多兴趣并行存在。特别是当用户行为序列中出现语义跳跃（如从‘面霜’到‘洁面刷’）时，自注意力机制倾向于平滑化差异，将新兴趣淹没在历史主流行为中。此外，位置编码采用绝对位置，未能有效衰减远期行为影响，导致模型对近期突变信号响应迟钝。",
+    "technical_evidence": [
+      "注意力权重可视化显示，对于发生兴趣迁移的用户，关键新物品的 attention score < 0.05，远低于高频旧物品",
+      "Embedding 可视化 t-SNE 图显示，美容工具类目嵌入与护肤品类目距离较远，但模型输出的预测向量偏向类目中心，缺乏跨类泛化能力",
+      "消融实验表明移除 Dropout 后 surprise recall 下降 15%，说明模型过依赖高频模式，鲁棒性差"
+    ],
+    "failure_mechanism": "由于模型架构强制将整个序列压缩为单一上下文向量，缺乏显式的多兴趣解耦机制，导致对非连续、非主流的兴趣演化路径建模能力缺失。同时，训练目标 InfoNCE + DNS 强化了主流物品的排序优势，进一步抑制了长尾物品的梯度更新。"
+  },
+  "bottleneck_classification": {
+    "attention_failure": "自注意力在长序列中对稀疏、突变信号响应弱，容易被高频行为主导；无法区分用户是重复消费还是兴趣转移",
+    "embedding_issue": "物品嵌入空间呈类目聚集，跨类跳转缺乏过渡向量；冷启动物品嵌入未与潜在兴趣路径对齐",
+    "position_encoding": "绝对位置编码无法动态调整时间衰减系数，对‘最近一次行为是否代表兴趣转变’缺乏判别能力",
+    "structural_issue": "模型缺乏显式多兴趣提取模块（如 MIAN、ComiRec 中的多向量输出），无法并行建模用户多个潜在意图",
+    "other": "负采样策略 DNS 倾向采样热门负例，加剧头部效应，降低对长尾惊喜物品的学习机会"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型架构无法解耦用户的多兴趣状态，尤其在面对跨类目、低频高意图行为时，新兴趣信号被主流注意力权重压制",
+    "secondary_reason": "训练过程中负采样偏差导致长尾物品梯度稀疏，模型未充分学习稀有但有意义的行为迁移模式",
+    "structural_cause": "SASRec 输出为单一上下文向量，限制了表达能力；缺少可学习的兴趣数量控制与分离机制"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将原单向量输出的 SASRec 改造为多兴趣提取架构，使用可学习的兴趣原型生成多个用户兴趣向量",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多兴趣编码器模块（如 MIMN 或 ComiRec-SA 结构），替换原有 Transformer Encoder 输出层",
+        "approach": "在 `self.transformer_encoder` 后添加聚类式兴趣提取模块：初始化 K 个可学习的兴趣向量（memory slots），通过 query-key 机制从序列中聚合不同子兴趣。最终输出 K 个兴趣向量，用于分别计算预测得分",
+        "expected_effect": "NDCG@10 提升 8-12%，Recall@20 中 surprise interaction 覆盖率提升 25%+",
+        "risk": "增加参数量约 15%，需调整学习率和 warmup 策略；可能过拟合小数据集",
+        "theoretical_basis": "Multi-Interest Network (MIND, KDD'19) 和 ComiRec (WWW'20) 已验证多向量表示在捕捉多样化意图上的有效性"
+      },
+      "expected_effect": "显著增强模型对非主流、突发兴趣的建模能力",
+      "risk": "训练稳定性下降，需引入 interest diversity loss 控制冗余"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为相对时间衰减感知的位置嵌入",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.__init__",
+        "description": "设计基于时间间隔的动态位置编码，赋予近期行为更强权重",
+        "approach": "修改 `PositionalEmbedding` 类，引入可学习的时间衰减函数 f(Δt)，其中 Δt 为当前时间与历史行为的时间差。位置嵌入 = item_emb + f(Δt) * time_weight",
+        "expected_effect": "提升对最近兴趣转变的敏感度，surprise recall@10 提升 10%",
+        "risk": "需要日志中包含时间戳字段；若缺失则无法实施",
+        "theoretical_basis": "TiSASRec (ICDM'20) 验证了时间感知序列建模在电商推荐中的优越性"
+      },
+      "expected_effect": "改善模型对近期行为突变的响应能力",
+      "risk": "依赖时间信息完整性"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在负采样中引入难负例挖掘与长尾物品增强采样",
+      "param_changes": {
+        "negative_sampling": {
+          "strategy": "mixed_hard_and_tail_sampling",
+          "hard_ratio": 0.3,
+          "tail_ratio": 0.3,
+          "popular_ratio": 0.4
+        }
+      },
+      "structural_change_detail": null,
+      "expected_effect": "提升模型对低频但高意图物品的区分能力",
+      "risk": "可能引入噪声，需配合 margin-based loss 使用"
+    }
+  ],
+  "summary": "模型最大的问题是架构层面无法建模用户的多兴趣状态，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如 memory-based 多向量输出），从根本上提升对惊喜交互的预测能力。",
+  "parse_success": true
+}

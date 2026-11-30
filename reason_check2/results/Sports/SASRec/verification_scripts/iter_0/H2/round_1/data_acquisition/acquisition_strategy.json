@@ -1,0 +1,80 @@
+{
+  "strategies": [
+    {
+      "data_name": "基线模型预测排名日志 (Baseline Prediction Ranks)",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载模型架构",
+          "description": "根据模型信息中的架构参数 (item_size=12103, hidden_size=64, num_hidden_layers=2 等) 初始化 SASRec 模型，确保与 checkpoint 的 tensor 形状完全匹配",
+          "output": "初始化的 SASRec 模型实例",
+          "dependencies": [
+            "models.py",
+            "modules.py",
+            "模型架构参数"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重\"",
+          "description": "从 checkpoint 文件 (/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt) 加载 state_dict 到模型",
+          "output": "加载权重后的完整模型",
+          "dependencies": [
+            "step_1",
+            "checkpoint 文件路径"
+          ]
+        },
+        {
+          "step_name": "准备测试数据",
+          "description": "解析 Sports_and_Outdoors_test.txt 文件，提取用户历史序列 (history_ids) 和目标物品 (target_id)，按用户分组",
+          "output": "测试数据批次 (user_id, history_ids, target_id)",
+          "dependencies": [
+            "测试数据文件路径"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取预测分数",
+          "description": "对每个用户序列运行模型前向传播，获取所有候选物品的预测分数 (logits)，不应用时间衰减机制 (基线模式)\"",
+          "output": "每个用户的预测分数向量 (维度: item_size=12103)",
+          "dependencies": [
+            "step_2",
+            "step_3",
+            "模型推理"
+          ]
+        },
+        {
+          "step_name": "计算预测排名",
+          "description": "对每个用户的预测分数进行排序，计算目标物品 (target_id) 的排名位置，记录 user_id, target_id, target_rank, predictions_ids",
+          "output": "基线预测排名日志 (user_id, target_id, target_rank, predictions_ids)",
+          "dependencies": [
+            "step_4",
+            "target_id 信息"
+          ]
+        },
+        {
+          "step_name": "用户序列长度分类",
+          "description": "根据 history_ids 长度将用户分为短序列用户 (如长度<=5) 和长序列用户 (如长度>5)，分别统计两类用户的预测排名分布",
+          "output": "分类后的预测排名日志 (short_sequence_ranks, long_sequence_ranks)",
+          "dependencies": [
+            "step_5",
+            "序列长度阈值定义"
+          ]
+        },
+        {
+          "step_name": "数据持久化",
+          "description": "将基线预测排名日志序列化保存为 JSON 文件，包含 user_id, history_length, target_id, target_rank, predictions_ids 等字段",
+          "output": "Baseline Prediction Ranks JSON 文件",
+          "dependencies": [
+            "step_6"
+          ]
+        }
+      ],
+      "total_steps": "7",
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "基线模型预测排名日志 (Baseline Prediction Ranks)"
+  ],
+  "estimated_total_steps": "7"
+}

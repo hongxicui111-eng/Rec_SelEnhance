@@ -1,0 +1,63 @@
+{
+  "strategies": [
+    {
+      "data_name": "Full Test Set Prediction Results (including hits)",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "Load Test Dataset",
+          "description": "Read and parse Sports_and_Outdoors_test.txt file to extract user sequences, target items, and history sequence lengths",
+          "output": "Test dataset with user_id, history_ids, target_id, and history_length for each user",
+          "dependencies": []
+        },
+        {
+          "step_name": "Initialize Model Architecture",
+          "description": "Import models.py and modules.py, initialize SASRec model with exact architecture parameters (item_size=12103, hidden_size=64, num_hidden_layers=2, etc.)",
+          "output": "Initialized SASRec model instance ready for checkpoint loading",
+          "dependencies": [
+            "Load Test Dataset"
+          ]
+        },
+        {
+          "step_name": "Load Model Checkpoint",
+          "description": "Load state_dict from checkpoint file (/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780494018.0274806.pt) and verify tensor shapes match",
+          "output": "Fully loaded model with trained weights",
+          "dependencies": [
+            "Initialize Model Architecture"
+          ]
+        },
+        {
+          "step_name": "Run Inference on Test Set",
+          "description": "Process each user's history sequence through model, generate top-N predictions (N=200 based on model params), identify if target item is in top-10",
+          "output": "Prediction results for each user including predictions_ids and hit@10 status",
+          "dependencies": [
+            "Load Model Checkpoint"
+          ]
+        },
+        {
+          "step_name": "Extract and Structure Results",
+          "description": "For each user, record: user_id, history_length, predictions_ids, target_id, hit@10 (boolean), target_rank. Store in structured format for analysis",
+          "output": "Complete test set prediction results with sequence length and hit information",
+          "dependencies": [
+            "Run Inference on Test Set"
+          ]
+        },
+        {
+          "step_name": "Group by Sequence Length",
+          "description": "Partition results into two groups: history_length < 5 and history_length >= 5. Calculate Recall@10 for each group separately",
+          "output": "Grouped metrics ready for hypothesis validation",
+          "dependencies": [
+            "Extract and Structure Results"
+          ]
+        }
+      ],
+      "total_steps": 6,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "Full Test Set Prediction Results (including hits)"
+  ],
+  "estimated_total_steps": 6
+}

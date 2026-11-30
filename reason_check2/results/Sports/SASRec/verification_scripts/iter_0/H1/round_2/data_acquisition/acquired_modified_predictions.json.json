@@ -1,0 +1,4 @@
+{
+  "success": false,
+  "reason": "修改模型 checkpoint 不存在于 PREV_ACQUIRED_FILES"
+}

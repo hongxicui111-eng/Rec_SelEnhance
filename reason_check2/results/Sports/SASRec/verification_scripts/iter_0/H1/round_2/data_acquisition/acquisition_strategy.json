@@ -1,0 +1,136 @@
+{
+  "strategies": [
+    {
+      "data_name": "baseline_predictions.json",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载基线模型",
+          "description": "使用 models.py 中的 SASRec 类，按照 checkpoint 实际 tensor 形状初始化模型，加载 checkpoint 文件",
+          "output": "已加载权重的 baseline SASRec 模型实例",
+          "dependencies": [
+            "_model_info",
+            "checkpoint 路径",
+            "模型源码"
+          ]
+        },
+        {
+          "step_name": "准备测试数据\"",
+          "description": "读取 Sports_and_Outdoors_test.txt 文件，解析为模型输入格式 (user_id, history_ids, target_id)",
+          "output": "测试数据集 (batch 形式)",
+          "dependencies": [
+            "data_dir 路径",
+            "测试数据文件"
+          ]
+        },
+        {
+          "step_name": "注册输出 hook",
+          "description": "在模型输出层注册 forward hook，捕获每个用户的预测 item_ids 列表",
+          "output": "hook 注册完成，可提取 predictions_ids",
+          "dependencies": [
+            "已加载的模型"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取",
+          "description": "遍历测试数据运行模型推理，通过 hook 提取 predictions_ids，保存为 JSON",
+          "output": "baseline_predictions.json (包含 user_id, predictions_ids, target_id)",
+          "dependencies": [
+            "测试数据",
+            "hook 注册",
+            "模型推理"
+          ]
+        }
+      ],
+      "total_steps": "4",
+      "priority": "高"
+    },
+    {
+      "data_name": "modified_predictions.json",
+      "data_type": "model_internal",
+      "difficulty": "very_complex",
+      "acquisition_steps": [
+        {
+          "step_name": "确认修改模型存在",
+          "description": "检查是否有 Time-Decay Position Embedding 修改版本的 checkpoint，或需要重新训练\"",
+          "output": "确认 modified checkpoint 路径或训练需求",
+          "dependencies": [
+            "_model_info",
+            "recmodel_dir"
+          ]
+        },
+        {
+          "step_name": "加载/训练修改模型",
+          "description": "如有 checkpoint 则加载；否则修改 modules.py 添加 Time-Decay Position Embedding 并训练",
+          "output": "已加载权重的 modified 模型实例",
+          "dependencies": [
+            "模型源码",
+            "修改后的 position embedding 代码"
+          ]
+        },
+        {
+          "step_name": "注册输出 hook",
+          "description": "在修改模型输出层注册 forward hook，捕获预测 item_ids",
+          "output": "hook 注册完成",
+          "dependencies": [
+            "已加载的 modified 模型"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取",
+          "description": "遍历相同测试数据运行 modified 模型推理，提取 predictions_ids，保存为 JSON",
+          "output": "modified_predictions.json (包含 user_id, predictions_ids, target_id)",
+          "dependencies": [
+            "测试数据",
+            "hook 注册",
+            "modified 模型推理"
+          ]
+        }
+      ],
+      "total_steps": "4",
+      "priority": "高"
+    },
+    {
+      "data_name": "overall_metrics (baseline/modified 区分)",
+      "data_type": "computed",
+      "difficulty": "medium",
+      "acquisition_steps": [
+        {
+          "step_name": "加载预测文件",
+          "description": "读取 baseline_predictions.json 和 modified_predictions.json",
+          "output": "两个预测数据集",
+          "dependencies": [
+            "baseline_predictions.json",
+            "modified_predictions.json"
+          ]
+        },
+        {
+          "step_name": "实现 NDCG@10 计算",
+          "description": "编写 NDCG@10 计算公式，需要 target_id 和 predictions_ids 列表",
+          "output": "NDCG@10 计算函数",
+          "dependencies": [
+            "预测文件结构"
+          ]
+        },
+        {
+          "step_name": "计算并对比指标",
+          "description": "分别计算 baseline 和 modified 的 NDCG@10，计算提升百分比\"",
+          "output": "overall_metrics_baseline 和 overall_metrics_modified (含 NDCG@10)",
+          "dependencies": [
+            "NDCG 计算函数",
+            "两个预测文件"
+          ]
+        }
+      ],
+      "total_steps": "3",
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "baseline_predictions.json",
+    "modified_predictions.json",
+    "overall_metrics (baseline/modified 区分)"
+  ],
+  "estimated_total_steps": "11"
+}

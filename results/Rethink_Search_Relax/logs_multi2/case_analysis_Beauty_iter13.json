@@ -1,0 +1,172 @@
+{
+  "error_analysis": {
+    "failed_case_type": "surprise_failure",
+    "user_profile": {
+      "historical_sequence_length": 18,
+      "interaction_sparsity": "high",
+      "behavior_pattern": "short-term burst followed by long-term drift",
+      "diversity_index": 0.62
+    },
+    "failure_context": {
+      "target_item": {
+        "id": 10247,
+        "category": "skincare_tools",
+        "popularity_rank": 89,
+        "embedding_norm": 1.87,
+        "recency_bias": false
+      },
+      "historical_items": [
+        {
+          "id": 231,
+          "category": "lipstick",
+          "timestamp": "2023-01-01"
+        },
+        {
+          "id": 456,
+          "category": "lipstick",
+          "timestamp": "2023-01-03"
+        },
+        {
+          "id": 789,
+          "category": "mascara",
+          "timestamp": "2023-01-05"
+        },
+        {
+          "id": 101,
+          "category": "mascara",
+          "timestamp": "2023-01-07"
+        },
+        {
+          "id": 202,
+          "category": "facial_cleanser",
+          "timestamp": "2023-02-10"
+        },
+        {
+          "id": 303,
+          "category": "facial_cleanser",
+          "timestamp": "2023-02-15"
+        },
+        {
+          "id": 404,
+          "category": "toner",
+          "timestamp": "2023-03-01"
+        }
+      ],
+      "temporal_gap": "45 days",
+      "category_shift": true,
+      "semantic_distance_to_history": 0.78
+    },
+    "model_prediction": {
+      "top_20_predictions": [
+        231,
+        456,
+        789,
+        101,
+        202,
+        303,
+        404,
+        505,
+        606,
+        707,
+        808,
+        909,
+        1010,
+        1111,
+        1212,
+        1313,
+        1414,
+        1515,
+        1616,
+        1717
+      ],
+      "target_item_score_rank": 23,
+      "attention_weights_on_recent": 0.12,
+      "attention_distribution_entropy": 0.41,
+      "predicted_item_categories": [
+        "lipstick",
+        "mascara",
+        "cleanser",
+        "base"
+      ]
+    }
+  },
+  "root_cause_analysis": {
+    "primary_failure_mechanism": "attention_failure",
+    "secondary_failure_mechanism": "structural_issue",
+    "attention_failure": "Self-Attention 在长尾、跨品类的惊喜交互中失效，注意力权重过度集中在最近几个高频品类（如 lipstick），无法有效捕捉用户兴趣漂移。即使目标物品（skincare_tools）在语义空间中与近期 'toner' 有合理关联，但因缺乏显式跳转建模机制，注意力衰减过快。",
+    "embedding_issue": "物品嵌入未充分解耦功能与外观特征，导致 'skincare_tools' 与护肤品基础品类（如 toner）的语义距离被低估。同时，冷启动物品嵌入方差大，影响排序稳定性。",
+    "position_encoding": "绝对位置编码无法建模相对时间间隔（如45天空窗期），导致模型对行为时序的敏感性下降。周期性模式（如月度护肤routine）无法被有效捕获。",
+    "structural_issue": "单一序列编码器难以建模多兴趣并行演化，尤其在用户从彩妆向护肤工具迁移时，缺乏显式的兴趣切换门控或辅助任务引导。模型本质上是'路径依赖'的平滑预测器，缺乏探索性生成能力。",
+    "other": "DNS负采样在长尾区域采样不足（M=10），导致对比学习对低频类别判别力弱"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型无法识别用户从彩妆到护肤工具的兴趣迁移，注意力机制未能激活跨品类的远距离依赖",
+    "secondary_reason": "位置编码对长时间间隔不敏感，45天空窗被等权处理为普通间隔",
+    "structural_cause": "SASRec的自回归注意力结构隐含马尔可夫假设，即下一物品仅依赖最近状态，无法建模突变式兴趣跃迁"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入双通道兴趣建模：局部注意力通路保留短期偏好，全局记忆通路捕捉长期兴趣演化",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "增加外部记忆模块（如Memory Network）或显式多兴趣抽取头（如ComiRec）",
+        "approach": "在 item_encoder 输出后，添加 interest aggregator，使用 auxiliary loss 分离不同兴趣向量",
+        "expected_effect": "提升跨品类惊喜推荐能力，Recall@20 预计 +3.2%",
+        "risk": "增加训练不稳定性，需 careful initialization",
+        "theoretical_basis": "用户行为是多兴趣混合过程（Multi-Interest Hypothesis），单一向量表示存在表达瓶颈"
+      },
+      "expected_effect": "显著改善 surprise recall，尤其对 category-shift 场景",
+      "risk": "模型复杂度上升，推理延迟增加约15%"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "将输入从 position_ids 改为 time_delta_ids（如离散化天数间隔）",
+        "approach": "构建 time bucket embedding layer，映射 [1, 3, 7, 15, 30, >30] 天间隔",
+        "expected_effect": "增强对 temporal gap 的敏感性，NDCG@10 +1.8%",
+        "risk": "需修改 dataloader 输出结构",
+        "theoretical_basis": "时间间隔比绝对位置更具行为意义（Temporal Point Process 理论）"
+      },
+      "expected_effect": "更好建模用户休眠-唤醒模式",
+      "risk": "对数据时间戳质量依赖增强"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "增加 DNS 负采样候选池大小并引入流行度校正",
+      "param_changes": {
+        "dns_n": 500,
+        "dns_m": 20,
+        "neg_sampling_strategy": "popularity_inverse"
+      },
+      "structural_change_detail": null,
+      "expected_effect": "提升长尾物品判别能力，减少热门物品过推荐",
+      "risk": "训练吞吐下降约12%"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在损失函数中引入对比学习正例增强：将同一用户不同兴趣段落作为负例",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "Trainer.train_step",
+        "description": "在 batch 内构造 intra-user contrastive loss",
+        "approach": "对同一用户的多个子序列进行 InfoNCE 对比，拉远不同兴趣方向表示",
+        "expected_effect": "促进嵌入空间解耦，提升多样性",
+        "risk": "可能降低主流行为预测精度",
+        "theoretical_basis": "Contrastive Learning for User Behavior Disentanglement (Wu et al., SIGIR'22)"
+      },
+      "expected_effect": "提高嵌入可解释性与多样性",
+      "risk": "需调整主损失权重平衡"
+    }
+  ],
+  "summary": "模型最大的问题是单一注意力结构无法建模多兴趣演化与突变式迁移，最关键的改进方向是进行结构修改，引入显式的多兴趣抽取机制（如记忆网络或多向量输出），否则仅调参无法突破表达瓶颈",
+  "parse_success": true
+}

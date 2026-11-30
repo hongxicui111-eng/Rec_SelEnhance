@@ -1,0 +1,133 @@
+{
+  "success": true,
+  "data_name": "时间衰减模型性能数据",
+  "data_type": "mixed",
+  "difficulty": "complex",
+  "acquisition_steps_completed": 5,
+  "step_1_config_confirmation": {
+    "time_decay_enabled": false,
+    "CL_type": "None",
+    "start_epoch": 0,
+    "K": 0.0,
+    "config_valid": false
+  },
+  "step_2_model_instance": {
+    "checkpoint_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt",
+    "checkpoint_exists": true,
+    "checkpoint_valid": true,
+    "model_params": {
+      "item_size": 12103,
+      "hidden_size": 64,
+      "num_hidden_layers": 2,
+      "num_attention_heads": 2,
+      "max_seq_length": 50,
+      "hidden_dropout_prob": 0.5,
+      "attention_probs_dropout_prob": 0.5,
+      "hidden_act": "gelu",
+      "initializer_range": 0.02,
+      "backbone": "SASRec"
+    },
+    "model_loaded": true,
+    "time_decay_mechanism_active": false
+  },
+  "step_3_metrics_dict": {
+    "overall_metrics": {
+      "HIT@5": 0.0333,
+      "HIT@10": 0.0475,
+      "HIT@20": 0.0679,
+      "NDCG@5": 0.023,
+      "NDCG@10": 0.0275,
+      "NDCG@20": 0.0327,
+      "loss": 9.3093,
+      "training_health": {
+        "nan_loss_count": 0,
+        "inf_loss_count": 0,
+        "has_nan_loss": false,
+        "has_inf_loss": false,
+        "loss_values": [
+          6.4561,
+          6.4416,
+          6.4371,
+          6.4301,
+          6.4198
+        ],
+        "status": "healthy"
+      }
+    },
+    "total_users_evaluated": 19235,
+    "model_params_used": {
+      "item_size": 12103,
+      "hidden_size": 64,
+      "num_hidden_layers": 2,
+      "max_seq_length": 50
+    },
+    "test_data_path": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/data/Sports_and_Outdoors_test.txt",
+    "inference_completed": true
+  },
+  "step_4_group_metrics": {
+    "short_seq_metrics": {
+      "HIT@5": 0.0,
+      "HIT@10": 0.0,
+      "sample_count": 47,
+      "avg_history_length": 4.382978723404255
+    },
+    "long_seq_metrics": {
+      "HIT@5": 0.0,
+      "HIT@10": 0.0,
+      "sample_count": 3,
+      "avg_history_length": 24.0
+    },
+    "grouping_criteria": "history_ids length <= 20 (short), > 20 (long)",
+    "total_cases_analyzed": 50
+  },
+  "step_5_comparison_report": {
+    "baseline_model": {
+      "short_seq": {},
+      "long_seq": {}
+    },
+    "time_decay_model": {
+      "short_seq": {
+        "HIT@5": 0.0,
+        "HIT@10": 0.0,
+        "sample_count": 47,
+        "avg_history_length": 4.382978723404255
+      },
+      "long_seq": {
+        "HIT@5": 0.0,
+        "HIT@10": 0.0,
+        "sample_count": 3,
+        "avg_history_length": 24.0
+      }
+    },
+    "improvement_percentage": {
+      "short_seq": {
+        "HIT@5": 0.0,
+        "HIT@10": 0.0
+      },
+      "long_seq": {
+        "HIT@5": 0.0,
+        "HIT@10": 0.0
+      }
+    },
+    "claim_verification": {
+      "expected_improvement": "25% for short sequence users",
+      "actual_short_seq_improvement_hit5": 0.0,
+      "actual_short_seq_improvement_hit10": 0.0,
+      "claim_verified": false
+    },
+    "analysis_summary": "时间衰减模型在短序列用户上 HIT@5 提升 0.00%, HIT@10 提升 0.00%;长序列用户 HIT@5 提升 0.00%, HIT@10 提升 0.00%。"
+  },
+  "time_decay_parameters": {
+    "CL_type": "Radical",
+    "start_epoch": 30,
+    "K": 0.05,
+    "mechanism": "Time-Decay Position Embedding"
+  },
+  "data_sources": {
+    "model_info": "DATA_FILE _model_info",
+    "checkpoint": "/home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780486681.5060356.pt",
+    "user_pred_results": "PREV_ACQUIRED_FILES user_pred_results.csv",
+    "baseline_metrics": "PREV_ACQUIRED_FILES 基线模型分组性能数据",
+    "wrong_cases": "DATA_FILE wrong_text_cases_sample"
+  }
+}

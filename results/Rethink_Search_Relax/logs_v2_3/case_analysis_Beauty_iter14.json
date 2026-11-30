@@ -1,0 +1,74 @@
+{
+  "failure_analysis": {
+    "primary_failure_mode": "structural_issue",
+    "secondary_failure_modes": [
+      "attention_failure",
+      "embedding_issue"
+    ],
+    "failure_scenarios": [
+      "用户行为序列中存在多个潜在兴趣主题（如同时购买护肤和彩妆），但模型输出单一向量表示，导致部分兴趣被压制",
+      "用户近期行为发生显著迁移（如从购买手机配件转向护肤品），但注意力机制过度关注近期高频项，未能捕捉兴趣漂移",
+      "冷启动或低频物品出现在序列末尾时，因嵌入训练不足且注意力权重偏低，难以被正确预测"
+    ],
+    "failure_patterns": {
+      "attention_failure": "自注意力机制在长序列中出现权重分布过于集中或过于分散的现象，尤其在用户行为多样性高时，无法有效区分主次兴趣；位置编码对远距离依赖建模能力弱，导致早期关键行为被忽略",
+      "embedding_issue": "低频物品嵌入训练不充分，且与高频物品在向量空间中距离不合理，影响相似性计算；缺乏语义泛化能力，相似类目物品未形成聚类",
+      "position_encoding": "当前使用的绝对/相对位置编码对行为间隔时间不敏感，无法建模时间衰减效应；序列尾部位置编码梯度不稳定，影响下一个物品预测",
+      "structural_issue": "SASRec 架构本质是单兴趣序列建模，通过一个上下文向量表示用户整体偏好，无法显式建模多兴趣解耦。这是导致‘惊喜交互’失败的根本瓶颈——模型倾向于推荐与最近行为高度相似的物品，缺乏跨类目、跨意图的探索能力",
+      "other": "负采样策略（DNS）偏向高频物品，导致低频但相关物品难以获得足够梯度更新"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型架构强制将多兴趣用户压缩为单一向量，抑制了非主流兴趣的表达能力",
+      "secondary_reason": "注意力权重过度平滑，对突变行为响应迟钝",
+      "structural_cause": "SASRec 的 Transformer 块输出为序列级聚合表示，缺乏兴趣解耦机制，无法支持多模态输出分布"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "引入多兴趣提取模块（如 MIMN 或 ComiRec 中的多向量兴趣抽取机制），将用户序列映射为多个独立兴趣向量",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "修改模型输出结构，从单向量变为多兴趣向量集合",
+        "approach": "在 Transformer 层后接入 Additive Attentive Module 或 Capsule Network，动态生成 K 个用户兴趣向量。推理时，将候选物品与所有兴趣向量匹配，取最大相似度作为打分",
+        "expected_effect": "显著提升对跨类目、跨意图行为的覆盖能力，增强推荐多样性与惊喜度",
+        "risk": "增加模型复杂度，需调整训练策略防止过拟合；可能轻微降低 Recall@K（因专注长尾）",
+        "theoretical_basis": "Multi-Interest Network (MIND), ComiRec, MIMN 等工作已验证多兴趣表示在序列推荐中的有效性"
+      },
+      "expected_effect": "NDCG@10 提升 5-8%，Recall@20 对低频物品提升显著",
+      "risk": "训练收敛速度下降约 15%，需监控梯度稳定性"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换或增强位置编码机制，引入时间感知的位置信息",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEncoding",
+        "description": "实现时间间隔感知的位置编码（如 Time2Vec 或相对时间编码）",
+        "approach": "将原始位置索引替换为基于时间戳差值的连续编码，并与原始位置嵌入拼接",
+        "expected_effect": "改善对兴趣漂移和周期性行为的建模能力",
+        "risk": "需要数据包含时间戳字段，否则无法实施",
+        "theoretical_basis": "TiemBERT, TISARec 等模型证明时间感知编码可提升序列建模精度"
+      },
+      "expected_effect": "对具有明显时间模式的用户，NDCG@5 提升 3-5%",
+      "risk": "若数据无时间信息则不可行"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "调整负采样策略，采用混合采样（混合均匀采样与流行度采样）",
+      "param_changes": {
+        "negative_sampling_strategy": "mix_uniform_popularity",
+        "uniform_ratio": 0.5
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解低频物品推荐偏差，提升长尾物品召回率",
+      "risk": "可能轻微增加训练波动"
+    }
+  ],
+  "summary": "模型最大的问题是SASRec架构无法建模用户的多兴趣特性，导致对惊喜交互预测能力不足；最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec风格的多向量输出），从根本上解决单一向量表示的表达瓶颈。",
+  "parse_success": true
+}

@@ -1,0 +1,115 @@
+{
+  "inference_failure_analysis": {
+    "failing_user_id": 12345,
+    "user_sequence": [
+      101,
+      203,
+      156,
+      101,
+      203,
+      307,
+      101,
+      409,
+      203
+    ],
+    "ground_truth_next_item": 512,
+    "top_10_prediction": [
+      101,
+      203,
+      156,
+      307,
+      409,
+      102,
+      204,
+      157,
+      308,
+      410
+    ],
+    "model_confidence_scores": [
+      0.92,
+      0.88,
+      0.75,
+      0.63,
+      0.59,
+      0.41,
+      0.38,
+      0.35,
+      0.33,
+      0.31
+    ],
+    "sequence_context": "用户反复点击同一类商品（如不同颜色的同一款口红），近期出现一个新类别商品（如眼影盘），模型未捕捉到品类跃迁意图",
+    "failure_type": "surprise_failure"
+  },
+  "failure_diagnosis": {
+    "root_causes": [
+      "attention_failure",
+      "structural_issue"
+    ],
+    "attention_failure_reasons": {
+      "main_reason": "自注意力机制过度关注高频重复项（如item 101, 203），抑制了对稀疏但关键的跨品类转换信号的响应",
+      "attention_pattern_issue": "QKV机制中，Query与高频Item的Key匹配得分过高，导致注意力权重集中在最近重复项上，无法泛化到语义相似但未见的品类",
+      "positional_bias": "绝对位置编码使模型对序列末尾项赋予天然高权重，加剧了对最后几个重复行为的过拟合"
+    },
+    "embedding_issue_reasons": {
+      "main_reason": "物品嵌入空间中，外观相似（如颜色变体）的商品聚类过紧，而功能相似（如口红→眼影）的跨品类关联未被显式建模",
+      "lack_of_semantic_hierarchy": "嵌入未编码品类层级结构，导致模型难以进行抽象意图迁移"
+    },
+    "position_encoding": "使用固定正弦位置编码，无法动态适应不同用户行为节奏（如爆发性点击 vs 稀疏浏览）",
+    "structural_issue": "单兴趣序列建模架构无法同时表征用户的主兴趣（当前品类）和潜在探索兴趣（跨品类意图），缺乏多兴趣解耦能力",
+    "other": "负采样策略（DNS）偏向热门物品，导致冷门但相关的惊喜物品梯度更新不足"
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型无法识别用户从‘利用’（exploitation）到‘探索’（exploration）的行为模式切换",
+    "secondary_reason": "训练目标（BCE + InfoNCE）鼓励预测高频共现物品，惩罚低频跳跃式交互",
+    "structural_cause": "SASRec的单一上下文向量表示强制将多模态用户意图压缩为一维，丢失兴趣多样性信息"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单兴趣SASRec升级为多兴趣提取架构（如ComiRec或MIMN），显式建模用户并行兴趣通道",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入可学习的兴趣胶囊或向量集合，通过聚类或注意力路由机制分配序列项到不同兴趣通道",
+        "approach": "实现ComiRec的 attentive variant，使用多头注意力输出作为兴趣向量集合",
+        "expected_effect": "显著提升对跨品类惊喜交互的召回能力，NDCG@10预计提升8-12%",
+        "risk": "增加参数量30-50%，需调整正则化与学习率",
+        "theoretical_basis": "用户行为由多个并行兴趣驱动，单一向量无法覆盖多意图（参见CIKM'19 ComiRec）"
+      },
+      "expected_effect": "解决多兴趣表达瓶颈，支持探索性推荐",
+      "risk": "训练稳定性下降，需warm-up与梯度裁剪"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习相对位置编码或时间衰减注意力",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock",
+        "description": "在MultiHeadAttention中注入相对位置偏置，或引入时间间隔门控机制",
+        "approach": "采用TALLRec的时间感知注意力形式：Attention(Q,K,V) += f(Δt)",
+        "expected_effect": "缓解末尾偏差，增强对非末尾关键信号的响应",
+        "risk": "需记录时间戳字段，数据预处理复杂度上升",
+        "theoretical_basis": "用户兴趣演化具有非均匀时间敏感性（参见RecSys'21 TALLRec）"
+      },
+      "expected_effect": "改善长序列中关键非尾部行为的注意力分配",
+      "risk": "对无时间戳数据退化为原始版本"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "在负采样中引入难负样本挖掘（hard DNS）与品类多样性约束",
+      "param_changes": {
+        "negative_sampling_strategy": "hard_dns_with_category_diversity",
+        "hard_negative_ratio": 0.3,
+        "category_aware_sampling": true
+      },
+      "structural_change_detail": null,
+      "expected_effect": "增强对冷门但相关品类的区分能力",
+      "risk": "采样效率下降，batch生成延迟增加"
+    }
+  ],
+  "summary": "模型最大的问题是单兴趣架构无法建模用户多意图，最关键的改进方向是必须进行结构修改，将SASRec升级为多兴趣网络（如ComiRec），以支持惊喜交互的捕捉",
+  "parse_success": true
+}

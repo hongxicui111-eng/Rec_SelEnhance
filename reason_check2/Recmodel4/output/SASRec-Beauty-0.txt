@@ -1,0 +1,631 @@
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, loss_switch_epoch=30, switch_loss_type='BPR', cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093', 'loss_type': 'InfoNCE'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=128, num_hidden_layers=3, hidden_act='gelu', hidden_dropout_prob=0.1, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=4, attention_probs_dropout_prob=0.1, lr=0.0005, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.01, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.07, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, loss_switch_epoch=30, switch_loss_type='BPR', cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '10.0078', 'loss_type': 'InfoNCE'}
+{'Epoch': 0, 'HIT@5': '0.0064', 'NDCG@5': '0.0041', 'HIT@10': '0.0093', 'NDCG@10': '0.0050', 'HIT@20': '0.0138', 'NDCG@20': '0.0062'}
+{'Epoch': 0, 'HIT@5': '0.0050', 'NDCG@5': '0.0032', 'HIT@10': '0.0079', 'NDCG@10': '0.0041', 'HIT@20': '0.0126', 'NDCG@20': '0.0053'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0050', 'NDCG@5': '0.0032', 'HIT@10': '0.0079', 'NDCG@10': '0.0041', 'HIT@20': '0.0126', 'NDCG@20': '0.0053'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=256, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.1, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=8, attention_probs_dropout_prob=0.1, lr=0.0005, batch_size=512, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.01, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.07, max_grad_norm=1.0, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '10.6259'}
+{'Epoch': 0, 'HIT@5': '0.0049', 'NDCG@5': '0.0032', 'HIT@10': '0.0068', 'NDCG@10': '0.0038', 'HIT@20': '0.0093', 'NDCG@20': '0.0045'}
+{'Epoch': 0, 'HIT@5': '0.0039', 'NDCG@5': '0.0027', 'HIT@10': '0.0050', 'NDCG@10': '0.0031', 'HIT@20': '0.0071', 'NDCG@20': '0.0036'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0039', 'NDCG@5': '0.0027', 'HIT@10': '0.0050', 'NDCG@10': '0.0031', 'HIT@20': '0.0071', 'NDCG@20': '0.0036'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=256, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.1, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=4, attention_probs_dropout_prob=0.1, lr=0.0005, batch_size=512, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.01, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='BPR', temperature=0.2, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '0.5717'}
+{'Epoch': 0, 'HIT@5': '0.0055', 'NDCG@5': '0.0036', 'HIT@10': '0.0097', 'NDCG@10': '0.0049', 'HIT@20': '0.0171', 'NDCG@20': '0.0068'}
+{'Epoch': 0, 'HIT@5': '0.0050', 'NDCG@5': '0.0034', 'HIT@10': '0.0076', 'NDCG@10': '0.0042', 'HIT@20': '0.0146', 'NDCG@20': '0.0059'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0050', 'NDCG@5': '0.0034', 'HIT@10': '0.0076', 'NDCG@10': '0.0042', 'HIT@20': '0.0146', 'NDCG@20': '0.0059'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=128, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.1, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=4, attention_probs_dropout_prob=0.1, lr=0.0005, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.01, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='BPR', temperature=0.2, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '0.6024'}
+{'Epoch': 0, 'HIT@5': '0.0061', 'NDCG@5': '0.0033', 'HIT@10': '0.0110', 'NDCG@10': '0.0049', 'HIT@20': '0.0156', 'NDCG@20': '0.0060'}
+{'Epoch': 0, 'HIT@5': '0.0053', 'NDCG@5': '0.0029', 'HIT@10': '0.0089', 'NDCG@10': '0.0041', 'HIT@20': '0.0128', 'NDCG@20': '0.0051'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0053', 'NDCG@5': '0.0029', 'HIT@10': '0.0089', 'NDCG@10': '0.0041', 'HIT@20': '0.0128', 'NDCG@20': '0.0051'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='3', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'epoch': 1, 'loss': '8.3803'}
+{'Epoch': 1, 'HIT@5': '0.0278', 'NDCG@5': '0.0187', 'HIT@10': '0.0436', 'NDCG@10': '0.0237', 'HIT@20': '0.0678', 'NDCG@20': '0.0298'}
+{'epoch': 2, 'loss': '7.8980'}
+{'Epoch': 2, 'HIT@5': '0.0373', 'NDCG@5': '0.0254', 'HIT@10': '0.0560', 'NDCG@10': '0.0315', 'HIT@20': '0.0852', 'NDCG@20': '0.0388'}
+{'epoch': 3, 'loss': '7.5791'}
+{'Epoch': 3, 'HIT@5': '0.0468', 'NDCG@5': '0.0329', 'HIT@10': '0.0698', 'NDCG@10': '0.0403', 'HIT@20': '0.1019', 'NDCG@20': '0.0484'}
+{'epoch': 4, 'loss': '7.3671'}
+{'Epoch': 4, 'HIT@5': '0.0506', 'NDCG@5': '0.0346', 'HIT@10': '0.0741', 'NDCG@10': '0.0421', 'HIT@20': '0.1083', 'NDCG@20': '0.0507'}
+{'epoch': 5, 'loss': '7.2134'}
+{'Epoch': 5, 'HIT@5': '0.0508', 'NDCG@5': '0.0351', 'HIT@10': '0.0745', 'NDCG@10': '0.0428', 'HIT@20': '0.1127', 'NDCG@20': '0.0524'}
+{'epoch': 6, 'loss': '7.1009'}
+{'Epoch': 6, 'HIT@5': '0.0560', 'NDCG@5': '0.0392', 'HIT@10': '0.0827', 'NDCG@10': '0.0478', 'HIT@20': '0.1158', 'NDCG@20': '0.0561'}
+{'epoch': 7, 'loss': '7.0168'}
+{'Epoch': 7, 'HIT@5': '0.0538', 'NDCG@5': '0.0374', 'HIT@10': '0.0814', 'NDCG@10': '0.0463', 'HIT@20': '0.1186', 'NDCG@20': '0.0557'}
+{'epoch': 8, 'loss': '6.9496'}
+{'Epoch': 8, 'HIT@5': '0.0566', 'NDCG@5': '0.0393', 'HIT@10': '0.0821', 'NDCG@10': '0.0475', 'HIT@20': '0.1202', 'NDCG@20': '0.0571'}
+{'epoch': 9, 'loss': '6.8907'}
+{'Epoch': 9, 'HIT@5': '0.0598', 'NDCG@5': '0.0410', 'HIT@10': '0.0856', 'NDCG@10': '0.0494', 'HIT@20': '0.1227', 'NDCG@20': '0.0586'}
+{'epoch': 10, 'loss': '6.8485'}
+{'Epoch': 10, 'HIT@5': '0.0575', 'NDCG@5': '0.0405', 'HIT@10': '0.0859', 'NDCG@10': '0.0497', 'HIT@20': '0.1251', 'NDCG@20': '0.0596'}
+{'epoch': 11, 'loss': '6.8047'}
+{'Epoch': 11, 'HIT@5': '0.0587', 'NDCG@5': '0.0407', 'HIT@10': '0.0885', 'NDCG@10': '0.0502', 'HIT@20': '0.1263', 'NDCG@20': '0.0597'}
+{'epoch': 12, 'loss': '6.7678'}
+{'Epoch': 12, 'HIT@5': '0.0593', 'NDCG@5': '0.0411', 'HIT@10': '0.0861', 'NDCG@10': '0.0497', 'HIT@20': '0.1236', 'NDCG@20': '0.0591'}
+{'epoch': 13, 'loss': '6.7359'}
+{'Epoch': 13, 'HIT@5': '0.0573', 'NDCG@5': '0.0397', 'HIT@10': '0.0844', 'NDCG@10': '0.0484', 'HIT@20': '0.1223', 'NDCG@20': '0.0580'}
+{'epoch': 14, 'loss': '6.7075'}
+{'Epoch': 14, 'HIT@5': '0.0611', 'NDCG@5': '0.0424', 'HIT@10': '0.0887', 'NDCG@10': '0.0513', 'HIT@20': '0.1239', 'NDCG@20': '0.0601'}
+{'epoch': 15, 'loss': '6.6850'}
+{'Epoch': 15, 'HIT@5': '0.0609', 'NDCG@5': '0.0418', 'HIT@10': '0.0876', 'NDCG@10': '0.0504', 'HIT@20': '0.1246', 'NDCG@20': '0.0597'}
+{'epoch': 16, 'loss': '6.6595'}
+{'Epoch': 16, 'HIT@5': '0.0604', 'NDCG@5': '0.0423', 'HIT@10': '0.0891', 'NDCG@10': '0.0515', 'HIT@20': '0.1245', 'NDCG@20': '0.0604'}
+{'epoch': 17, 'loss': '6.6424'}
+{'Epoch': 17, 'HIT@5': '0.0603', 'NDCG@5': '0.0422', 'HIT@10': '0.0890', 'NDCG@10': '0.0515', 'HIT@20': '0.1262', 'NDCG@20': '0.0609'}
+{'epoch': 18, 'loss': '6.6226'}
+{'Epoch': 18, 'HIT@5': '0.0602', 'NDCG@5': '0.0418', 'HIT@10': '0.0887', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0600'}
+{'epoch': 19, 'loss': '6.6110'}
+{'Epoch': 19, 'HIT@5': '0.0620', 'NDCG@5': '0.0440', 'HIT@10': '0.0912', 'NDCG@10': '0.0533', 'HIT@20': '0.1264', 'NDCG@20': '0.0622'}
+{'epoch': 20, 'loss': '6.5879'}
+{'Epoch': 20, 'HIT@5': '0.0616', 'NDCG@5': '0.0423', 'HIT@10': '0.0885', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0601'}
+{'epoch': 21, 'loss': '6.5729'}
+{'Epoch': 21, 'HIT@5': '0.0617', 'NDCG@5': '0.0430', 'HIT@10': '0.0894', 'NDCG@10': '0.0519', 'HIT@20': '0.1265', 'NDCG@20': '0.0613'}
+{'epoch': 22, 'loss': '6.5611'}
+{'Epoch': 22, 'HIT@5': '0.0597', 'NDCG@5': '0.0410', 'HIT@10': '0.0882', 'NDCG@10': '0.0502', 'HIT@20': '0.1241', 'NDCG@20': '0.0593'}
+{'epoch': 23, 'loss': '6.5480'}
+{'Epoch': 23, 'HIT@5': '0.0590', 'NDCG@5': '0.0408', 'HIT@10': '0.0864', 'NDCG@10': '0.0496', 'HIT@20': '0.1261', 'NDCG@20': '0.0596'}
+{'epoch': 24, 'loss': '6.5382'}
+{'Epoch': 24, 'HIT@5': '0.0616', 'NDCG@5': '0.0434', 'HIT@10': '0.0891', 'NDCG@10': '0.0523', 'HIT@20': '0.1252', 'NDCG@20': '0.0614'}
+{'epoch': 25, 'loss': '6.5256'}
+{'Epoch': 25, 'HIT@5': '0.0619', 'NDCG@5': '0.0436', 'HIT@10': '0.0912', 'NDCG@10': '0.0530', 'HIT@20': '0.1273', 'NDCG@20': '0.0621'}
+{'epoch': 26, 'loss': '6.5156'}
+{'Epoch': 26, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0913', 'NDCG@10': '0.0523', 'HIT@20': '0.1269', 'NDCG@20': '0.0613'}
+{'epoch': 27, 'loss': '6.5063'}
+{'Epoch': 27, 'HIT@5': '0.0642', 'NDCG@5': '0.0452', 'HIT@10': '0.0902', 'NDCG@10': '0.0536', 'HIT@20': '0.1273', 'NDCG@20': '0.0629'}
+{'epoch': 28, 'loss': '6.4937'}
+{'Epoch': 28, 'HIT@5': '0.0624', 'NDCG@5': '0.0433', 'HIT@10': '0.0890', 'NDCG@10': '0.0519', 'HIT@20': '0.1252', 'NDCG@20': '0.0611'}
+{'epoch': 29, 'loss': '6.4844'}
+{'Epoch': 29, 'HIT@5': '0.0627', 'NDCG@5': '0.0429', 'HIT@10': '0.0904', 'NDCG@10': '0.0519', 'HIT@20': '0.1264', 'NDCG@20': '0.0609'}
+{'epoch': 30, 'loss': '6.4767'}
+{'Epoch': 30, 'HIT@5': '0.0646', 'NDCG@5': '0.0450', 'HIT@10': '0.0913', 'NDCG@10': '0.0536', 'HIT@20': '0.1264', 'NDCG@20': '0.0624'}
+{'epoch': 31, 'loss': '6.4756'}
+{'Epoch': 31, 'HIT@5': '0.0621', 'NDCG@5': '0.0424', 'HIT@10': '0.0914', 'NDCG@10': '0.0519', 'HIT@20': '0.1278', 'NDCG@20': '0.0610'}
+{'epoch': 32, 'loss': '6.4591'}
+{'Epoch': 32, 'HIT@5': '0.0622', 'NDCG@5': '0.0422', 'HIT@10': '0.0905', 'NDCG@10': '0.0513', 'HIT@20': '0.1277', 'NDCG@20': '0.0607'}
+{'epoch': 33, 'loss': '6.4561'}
+{'Epoch': 33, 'HIT@5': '0.0628', 'NDCG@5': '0.0436', 'HIT@10': '0.0910', 'NDCG@10': '0.0527', 'HIT@20': '0.1263', 'NDCG@20': '0.0616'}
+{'epoch': 34, 'loss': '6.4416'}
+{'Epoch': 34, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0936', 'NDCG@10': '0.0531', 'HIT@20': '0.1278', 'NDCG@20': '0.0617'}
+{'epoch': 35, 'loss': '6.4371'}
+{'Epoch': 35, 'HIT@5': '0.0649', 'NDCG@5': '0.0445', 'HIT@10': '0.0929', 'NDCG@10': '0.0535', 'HIT@20': '0.1273', 'NDCG@20': '0.0622'}
+{'epoch': 36, 'loss': '6.4301'}
+{'Epoch': 36, 'HIT@5': '0.0642', 'NDCG@5': '0.0441', 'HIT@10': '0.0925', 'NDCG@10': '0.0532', 'HIT@20': '0.1272', 'NDCG@20': '0.0619'}
+{'epoch': 37, 'loss': '6.4198'}
+{'Epoch': 37, 'HIT@5': '0.0624', 'NDCG@5': '0.0434', 'HIT@10': '0.0913', 'NDCG@10': '0.0527', 'HIT@20': '0.1262', 'NDCG@20': '0.0614'}
+{'epoch': 38, 'loss': '6.4174'}
+{'Epoch': 38, 'HIT@5': '0.0613', 'NDCG@5': '0.0421', 'HIT@10': '0.0912', 'NDCG@10': '0.0517', 'HIT@20': '0.1297', 'NDCG@20': '0.0614'}
+{'epoch': 39, 'loss': '6.4110'}
+{'Epoch': 39, 'HIT@5': '0.0629', 'NDCG@5': '0.0434', 'HIT@10': '0.0921', 'NDCG@10': '0.0528', 'HIT@20': '0.1288', 'NDCG@20': '0.0620'}
+{'epoch': 40, 'loss': '6.4045'}
+{'Epoch': 40, 'HIT@5': '0.0647', 'NDCG@5': '0.0449', 'HIT@10': '0.0925', 'NDCG@10': '0.0538', 'HIT@20': '0.1286', 'NDCG@20': '0.0630'}
+{'epoch': 41, 'loss': '6.3990'}
+{'Epoch': 41, 'HIT@5': '0.0637', 'NDCG@5': '0.0436', 'HIT@10': '0.0927', 'NDCG@10': '0.0530', 'HIT@20': '0.1299', 'NDCG@20': '0.0623'}
+{'epoch': 42, 'loss': '6.3932'}
+{'Epoch': 42, 'HIT@5': '0.0630', 'NDCG@5': '0.0433', 'HIT@10': '0.0924', 'NDCG@10': '0.0528', 'HIT@20': '0.1276', 'NDCG@20': '0.0616'}
+{'epoch': 43, 'loss': '6.3880'}
+{'Epoch': 43, 'HIT@5': '0.0632', 'NDCG@5': '0.0434', 'HIT@10': '0.0916', 'NDCG@10': '0.0525', 'HIT@20': '0.1263', 'NDCG@20': '0.0612'}
+{'epoch': 44, 'loss': '6.3777'}
+{'Epoch': 44, 'HIT@5': '0.0647', 'NDCG@5': '0.0451', 'HIT@10': '0.0938', 'NDCG@10': '0.0544', 'HIT@20': '0.1298', 'NDCG@20': '0.0635'}
+{'epoch': 45, 'loss': '6.3772'}
+{'Epoch': 45, 'HIT@5': '0.0652', 'NDCG@5': '0.0459', 'HIT@10': '0.0939', 'NDCG@10': '0.0552', 'HIT@20': '0.1298', 'NDCG@20': '0.0642'}
+{'epoch': 46, 'loss': '6.3706'}
+{'Epoch': 46, 'HIT@5': '0.0620', 'NDCG@5': '0.0427', 'HIT@10': '0.0916', 'NDCG@10': '0.0523', 'HIT@20': '0.1272', 'NDCG@20': '0.0612'}
+{'epoch': 47, 'loss': '6.3669'}
+{'Epoch': 47, 'HIT@5': '0.0633', 'NDCG@5': '0.0443', 'HIT@10': '0.0936', 'NDCG@10': '0.0541', 'HIT@20': '0.1288', 'NDCG@20': '0.0629'}
+{'epoch': 48, 'loss': '6.3618'}
+{'Epoch': 48, 'HIT@5': '0.0644', 'NDCG@5': '0.0444', 'HIT@10': '0.0948', 'NDCG@10': '0.0542', 'HIT@20': '0.1293', 'NDCG@20': '0.0629'}
+{'epoch': 49, 'loss': '6.3552'}
+{'Epoch': 49, 'HIT@5': '0.0626', 'NDCG@5': '0.0433', 'HIT@10': '0.0912', 'NDCG@10': '0.0525', 'HIT@20': '0.1263', 'NDCG@20': '0.0614'}
+{'epoch': 50, 'loss': '6.3516'}
+{'Epoch': 50, 'HIT@5': '0.0617', 'NDCG@5': '0.0423', 'HIT@10': '0.0912', 'NDCG@10': '0.0518', 'HIT@20': '0.1289', 'NDCG@20': '0.0613'}
+{'epoch': 51, 'loss': '6.3432'}
+{'Epoch': 51, 'HIT@5': '0.0637', 'NDCG@5': '0.0442', 'HIT@10': '0.0931', 'NDCG@10': '0.0536', 'HIT@20': '0.1290', 'NDCG@20': '0.0626'}
+{'epoch': 52, 'loss': '6.3445'}
+{'Epoch': 52, 'HIT@5': '0.0637', 'NDCG@5': '0.0438', 'HIT@10': '0.0932', 'NDCG@10': '0.0533', 'HIT@20': '0.1276', 'NDCG@20': '0.0620'}
+{'epoch': 53, 'loss': '6.3433'}
+{'Epoch': 53, 'HIT@5': '0.0635', 'NDCG@5': '0.0438', 'HIT@10': '0.0920', 'NDCG@10': '0.0529', 'HIT@20': '0.1293', 'NDCG@20': '0.0623'}
+{'epoch': 54, 'loss': '6.3349'}
+{'Epoch': 54, 'HIT@5': '0.0634', 'NDCG@5': '0.0440', 'HIT@10': '0.0926', 'NDCG@10': '0.0535', 'HIT@20': '0.1297', 'NDCG@20': '0.0628'}
+{'epoch': 55, 'loss': '6.3302'}
+{'Epoch': 55, 'HIT@5': '0.0646', 'NDCG@5': '0.0447', 'HIT@10': '0.0944', 'NDCG@10': '0.0543', 'HIT@20': '0.1285', 'NDCG@20': '0.0629'}
+{'epoch': 56, 'loss': '6.3294'}
+{'Epoch': 56, 'HIT@5': '0.0651', 'NDCG@5': '0.0449', 'HIT@10': '0.0924', 'NDCG@10': '0.0537', 'HIT@20': '0.1285', 'NDCG@20': '0.0628'}
+{'epoch': 57, 'loss': '6.3228'}
+{'Epoch': 57, 'HIT@5': '0.0646', 'NDCG@5': '0.0440', 'HIT@10': '0.0933', 'NDCG@10': '0.0532', 'HIT@20': '0.1292', 'NDCG@20': '0.0622'}
+{'epoch': 58, 'loss': '6.3209'}
+{'Epoch': 58, 'HIT@5': '0.0633', 'NDCG@5': '0.0438', 'HIT@10': '0.0939', 'NDCG@10': '0.0536', 'HIT@20': '0.1270', 'NDCG@20': '0.0619'}
+{'epoch': 59, 'loss': '6.3160'}
+{'Epoch': 59, 'HIT@5': '0.0646', 'NDCG@5': '0.0448', 'HIT@10': '0.0933', 'NDCG@10': '0.0540', 'HIT@20': '0.1291', 'NDCG@20': '0.0630'}
+{'epoch': 60, 'loss': '6.3149'}
+{'Epoch': 60, 'HIT@5': '0.0641', 'NDCG@5': '0.0442', 'HIT@10': '0.0928', 'NDCG@10': '0.0534', 'HIT@20': '0.1263', 'NDCG@20': '0.0619'}
+{'epoch': 61, 'loss': '6.3117'}
+{'Epoch': 61, 'HIT@5': '0.0624', 'NDCG@5': '0.0432', 'HIT@10': '0.0918', 'NDCG@10': '0.0527', 'HIT@20': '0.1276', 'NDCG@20': '0.0617'}
+{'epoch': 62, 'loss': '6.3106'}
+{'Epoch': 62, 'HIT@5': '0.0640', 'NDCG@5': '0.0443', 'HIT@10': '0.0929', 'NDCG@10': '0.0535', 'HIT@20': '0.1273', 'NDCG@20': '0.0623'}
+{'epoch': 63, 'loss': '6.3029'}
+{'Epoch': 63, 'HIT@5': '0.0663', 'NDCG@5': '0.0458', 'HIT@10': '0.0952', 'NDCG@10': '0.0551', 'HIT@20': '0.1286', 'NDCG@20': '0.0635'}
+{'epoch': 64, 'loss': '6.3018'}
+{'Epoch': 64, 'HIT@5': '0.0647', 'NDCG@5': '0.0445', 'HIT@10': '0.0929', 'NDCG@10': '0.0536', 'HIT@20': '0.1287', 'NDCG@20': '0.0626'}
+{'epoch': 65, 'loss': '6.2992'}
+{'Epoch': 65, 'HIT@5': '0.0629', 'NDCG@5': '0.0436', 'HIT@10': '0.0938', 'NDCG@10': '0.0535', 'HIT@20': '0.1276', 'NDCG@20': '0.0620'}
+{'epoch': 66, 'loss': '6.2943'}
+{'Epoch': 66, 'HIT@5': '0.0645', 'NDCG@5': '0.0451', 'HIT@10': '0.0948', 'NDCG@10': '0.0548', 'HIT@20': '0.1297', 'NDCG@20': '0.0637'}
+{'epoch': 67, 'loss': '6.2917'}
+{'Epoch': 67, 'HIT@5': '0.0636', 'NDCG@5': '0.0437', 'HIT@10': '0.0930', 'NDCG@10': '0.0532', 'HIT@20': '0.1287', 'NDCG@20': '0.0622'}
+{'epoch': 68, 'loss': '6.2872'}
+{'Epoch': 68, 'HIT@5': '0.0640', 'NDCG@5': '0.0448', 'HIT@10': '0.0932', 'NDCG@10': '0.0541', 'HIT@20': '0.1284', 'NDCG@20': '0.0630'}
+{'epoch': 69, 'loss': '6.2857'}
+{'Epoch': 69, 'HIT@5': '0.0647', 'NDCG@5': '0.0438', 'HIT@10': '0.0951', 'NDCG@10': '0.0535', 'HIT@20': '0.1287', 'NDCG@20': '0.0620'}
+{'epoch': 70, 'loss': '6.2814'}
+{'Epoch': 70, 'HIT@5': '0.0654', 'NDCG@5': '0.0447', 'HIT@10': '0.0940', 'NDCG@10': '0.0539', 'HIT@20': '0.1301', 'NDCG@20': '0.0630'}
+{'epoch': 71, 'loss': '6.2771'}
+{'Epoch': 71, 'HIT@5': '0.0634', 'NDCG@5': '0.0445', 'HIT@10': '0.0936', 'NDCG@10': '0.0542', 'HIT@20': '0.1289', 'NDCG@20': '0.0631'}
+{'epoch': 72, 'loss': '6.2795'}
+{'Epoch': 72, 'HIT@5': '0.0656', 'NDCG@5': '0.0447', 'HIT@10': '0.0947', 'NDCG@10': '0.0540', 'HIT@20': '0.1300', 'NDCG@20': '0.0629'}
+{'epoch': 73, 'loss': '6.2740'}
+{'Epoch': 73, 'HIT@5': '0.0638', 'NDCG@5': '0.0446', 'HIT@10': '0.0947', 'NDCG@10': '0.0546', 'HIT@20': '0.1296', 'NDCG@20': '0.0633'}
+{'epoch': 74, 'loss': '6.2696'}
+{'Epoch': 74, 'HIT@5': '0.0639', 'NDCG@5': '0.0438', 'HIT@10': '0.0928', 'NDCG@10': '0.0531', 'HIT@20': '0.1290', 'NDCG@20': '0.0623'}
+{'epoch': 75, 'loss': '6.2689'}
+{'Epoch': 75, 'HIT@5': '0.0634', 'NDCG@5': '0.0439', 'HIT@10': '0.0922', 'NDCG@10': '0.0532', 'HIT@20': '0.1284', 'NDCG@20': '0.0623'}
+{'Epoch': 0, 'HIT@5': '0.0315', 'NDCG@5': '0.0222', 'HIT@10': '0.0472', 'NDCG@10': '0.0272', 'HIT@20': '0.0670', 'NDCG@20': '0.0321'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0315', 'NDCG@5': '0.0222', 'HIT@10': '0.0472', 'NDCG@10': '0.0272', 'HIT@20': '0.0670', 'NDCG@20': '0.0321'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '10.7329'}
+{'Epoch': 0, 'HIT@5': '0.0076', 'NDCG@5': '0.0044', 'HIT@10': '0.0126', 'NDCG@10': '0.0060', 'HIT@20': '0.0204', 'NDCG@20': '0.0079'}
+{'epoch': 1, 'loss': '12.4202'}
+{'Epoch': 1, 'HIT@5': '0.0015', 'NDCG@5': '0.0008', 'HIT@10': '0.0022', 'NDCG@10': '0.0011', 'HIT@20': '0.0055', 'NDCG@20': '0.0019'}
+{'epoch': 2, 'loss': '11.6624'}
+{'Epoch': 2, 'HIT@5': '0.0004', 'NDCG@5': '0.0003', 'HIT@10': '0.0006', 'NDCG@10': '0.0004', 'HIT@20': '0.0009', 'NDCG@20': '0.0004'}
+{'epoch': 3, 'loss': '10.4132'}
+{'Epoch': 3, 'HIT@5': '0.0053', 'NDCG@5': '0.0025', 'HIT@10': '0.0057', 'NDCG@10': '0.0026', 'HIT@20': '0.0065', 'NDCG@20': '0.0028'}
+{'epoch': 4, 'loss': '10.3086'}
+{'Epoch': 4, 'HIT@5': '0.0011', 'NDCG@5': '0.0005', 'HIT@10': '0.0018', 'NDCG@10': '0.0008', 'HIT@20': '0.0062', 'NDCG@20': '0.0019'}
+{'epoch': 5, 'loss': '12.5014'}
+{'Epoch': 5, 'HIT@5': '0.0002', 'NDCG@5': '0.0001', 'HIT@10': '0.0003', 'NDCG@10': '0.0002', 'HIT@20': '0.0010', 'NDCG@20': '0.0004'}
+{'epoch': 6, 'loss': '13.8475'}
+{'Epoch': 6, 'HIT@5': '0.0005', 'NDCG@5': '0.0003', 'HIT@10': '0.0011', 'NDCG@10': '0.0005', 'HIT@20': '0.0013', 'NDCG@20': '0.0006'}
+{'epoch': 7, 'loss': '12.6819'}
+{'Epoch': 7, 'HIT@5': '0.0035', 'NDCG@5': '0.0022', 'HIT@10': '0.0058', 'NDCG@10': '0.0029', 'HIT@20': '0.0121', 'NDCG@20': '0.0045'}
+{'epoch': 8, 'loss': '17.1181'}
+{'Epoch': 8, 'HIT@5': '0.0025', 'NDCG@5': '0.0013', 'HIT@10': '0.0053', 'NDCG@10': '0.0022', 'HIT@20': '0.0074', 'NDCG@20': '0.0027'}
+{'epoch': 9, 'loss': '21.0598'}
+{'Epoch': 9, 'HIT@5': '0.0002', 'NDCG@5': '0.0001', 'HIT@10': '0.0004', 'NDCG@10': '0.0002', 'HIT@20': '0.0012', 'NDCG@20': '0.0004'}
+{'epoch': 10, 'loss': '20.6631'}
+{'Epoch': 10, 'HIT@5': '0.0004', 'NDCG@5': '0.0002', 'HIT@10': '0.0006', 'NDCG@10': '0.0003', 'HIT@20': '0.0010', 'NDCG@20': '0.0004'}
+{'epoch': 11, 'loss': '20.0110'}
+{'Epoch': 11, 'HIT@5': '0.0019', 'NDCG@5': '0.0010', 'HIT@10': '0.0022', 'NDCG@10': '0.0011', 'HIT@20': '0.0050', 'NDCG@20': '0.0018'}
+{'epoch': 12, 'loss': '23.4999'}
+{'Epoch': 12, 'HIT@5': '0.0002', 'NDCG@5': '0.0001', 'HIT@10': '0.0006', 'NDCG@10': '0.0002', 'HIT@20': '0.0011', 'NDCG@20': '0.0003'}
+{'epoch': 13, 'loss': '18.7902'}
+{'Epoch': 13, 'HIT@5': '0.0005', 'NDCG@5': '0.0003', 'HIT@10': '0.0007', 'NDCG@10': '0.0004', 'HIT@20': '0.0013', 'NDCG@20': '0.0005'}
+{'epoch': 14, 'loss': '18.6670'}
+{'Epoch': 14, 'HIT@5': '0.0014', 'NDCG@5': '0.0008', 'HIT@10': '0.0023', 'NDCG@10': '0.0011', 'HIT@20': '0.0043', 'NDCG@20': '0.0016'}
+{'epoch': 15, 'loss': '19.3486'}
+{'Epoch': 15, 'HIT@5': '0.0008', 'NDCG@5': '0.0005', 'HIT@10': '0.0023', 'NDCG@10': '0.0010', 'HIT@20': '0.0047', 'NDCG@20': '0.0016'}
+{'epoch': 16, 'loss': '20.5920'}
+{'Epoch': 16, 'HIT@5': '0.0005', 'NDCG@5': '0.0004', 'HIT@10': '0.0007', 'NDCG@10': '0.0005', 'HIT@20': '0.0022', 'NDCG@20': '0.0009'}
+{'epoch': 17, 'loss': '24.9489'}
+{'Epoch': 17, 'HIT@5': '0.0005', 'NDCG@5': '0.0002', 'HIT@10': '0.0006', 'NDCG@10': '0.0003', 'HIT@20': '0.0019', 'NDCG@20': '0.0006'}
+{'epoch': 18, 'loss': '25.8104'}
+{'Epoch': 18, 'HIT@5': '0.0003', 'NDCG@5': '0.0002', 'HIT@10': '0.0006', 'NDCG@10': '0.0003', 'HIT@20': '0.0008', 'NDCG@20': '0.0003'}
+{'epoch': 19, 'loss': '26.2905'}
+{'Epoch': 19, 'HIT@5': '0.0010', 'NDCG@5': '0.0006', 'HIT@10': '0.0016', 'NDCG@10': '0.0008', 'HIT@20': '0.0030', 'NDCG@20': '0.0012'}
+{'epoch': 20, 'loss': '28.9576'}
+{'Epoch': 20, 'HIT@5': '0.0001', 'NDCG@5': '0.0000', 'HIT@10': '0.0003', 'NDCG@10': '0.0001', 'HIT@20': '0.0015', 'NDCG@20': '0.0004'}
+{'epoch': 21, 'loss': '30.1909'}
+{'Epoch': 21, 'HIT@5': '0.0003', 'NDCG@5': '0.0001', 'HIT@10': '0.0014', 'NDCG@10': '0.0005', 'HIT@20': '0.0020', 'NDCG@20': '0.0007'}
+{'epoch': 22, 'loss': '28.6668'}
+{'Epoch': 22, 'HIT@5': '0.0002', 'NDCG@5': '0.0001', 'HIT@10': '0.0004', 'NDCG@10': '0.0002', 'HIT@20': '0.0010', 'NDCG@20': '0.0004'}
+{'epoch': 23, 'loss': '30.3537'}
+{'Epoch': 23, 'HIT@5': '0.0003', 'NDCG@5': '0.0002', 'HIT@10': '0.0003', 'NDCG@10': '0.0002', 'HIT@20': '0.0009', 'NDCG@20': '0.0003'}
+{'epoch': 24, 'loss': '30.4708'}
+{'Epoch': 24, 'HIT@5': '0.0013', 'NDCG@5': '0.0006', 'HIT@10': '0.0028', 'NDCG@10': '0.0011', 'HIT@20': '0.0037', 'NDCG@20': '0.0013'}
+{'epoch': 25, 'loss': '36.6299'}
+{'Epoch': 25, 'HIT@5': '0.0023', 'NDCG@5': '0.0015', 'HIT@10': '0.0026', 'NDCG@10': '0.0016', 'HIT@20': '0.0055', 'NDCG@20': '0.0023'}
+{'epoch': 26, 'loss': '32.3615'}
+{'Epoch': 26, 'HIT@5': '0.0002', 'NDCG@5': '0.0001', 'HIT@10': '0.0006', 'NDCG@10': '0.0002', 'HIT@20': '0.0019', 'NDCG@20': '0.0005'}
+{'epoch': 27, 'loss': '32.5381'}
+{'Epoch': 27, 'HIT@5': '0.0003', 'NDCG@5': '0.0003', 'HIT@10': '0.0012', 'NDCG@10': '0.0005', 'HIT@20': '0.0019', 'NDCG@20': '0.0007'}
+{'epoch': 28, 'loss': '33.0448'}
+{'Epoch': 28, 'HIT@5': '0.0001', 'NDCG@5': '0.0000', 'HIT@10': '0.0002', 'NDCG@10': '0.0001', 'HIT@20': '0.0010', 'NDCG@20': '0.0003'}
+{'epoch': 29, 'loss': '37.6956'}
+{'Epoch': 29, 'HIT@5': '0.0006', 'NDCG@5': '0.0003', 'HIT@10': '0.0011', 'NDCG@10': '0.0005', 'HIT@20': '0.0017', 'NDCG@20': '0.0006'}
+{'epoch': 30, 'loss': '42.8131'}
+{'Epoch': 30, 'HIT@5': '0.0041', 'NDCG@5': '0.0020', 'HIT@10': '0.0048', 'NDCG@10': '0.0022', 'HIT@20': '0.0064', 'NDCG@20': '0.0026'}
+{'Epoch': 0, 'HIT@5': '0.0051', 'NDCG@5': '0.0030', 'HIT@10': '0.0087', 'NDCG@10': '0.0042', 'HIT@20': '0.0162', 'NDCG@20': '0.0061'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0051', 'NDCG@5': '0.0030', 'HIT@10': '0.0087', 'NDCG@10': '0.0042', 'HIT@20': '0.0162', 'NDCG@20': '0.0061'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'epoch': 1, 'loss': '8.3803'}
+{'Epoch': 1, 'HIT@5': '0.0278', 'NDCG@5': '0.0187', 'HIT@10': '0.0436', 'NDCG@10': '0.0237', 'HIT@20': '0.0678', 'NDCG@20': '0.0298'}
+{'epoch': 2, 'loss': '7.8980'}
+{'Epoch': 2, 'HIT@5': '0.0373', 'NDCG@5': '0.0254', 'HIT@10': '0.0560', 'NDCG@10': '0.0315', 'HIT@20': '0.0852', 'NDCG@20': '0.0388'}
+{'epoch': 3, 'loss': '7.5791'}
+{'Epoch': 3, 'HIT@5': '0.0468', 'NDCG@5': '0.0329', 'HIT@10': '0.0698', 'NDCG@10': '0.0403', 'HIT@20': '0.1019', 'NDCG@20': '0.0484'}
+{'epoch': 4, 'loss': '7.3671'}
+{'Epoch': 4, 'HIT@5': '0.0506', 'NDCG@5': '0.0346', 'HIT@10': '0.0741', 'NDCG@10': '0.0421', 'HIT@20': '0.1083', 'NDCG@20': '0.0507'}
+{'epoch': 5, 'loss': '7.2134'}
+{'Epoch': 5, 'HIT@5': '0.0508', 'NDCG@5': '0.0351', 'HIT@10': '0.0745', 'NDCG@10': '0.0428', 'HIT@20': '0.1127', 'NDCG@20': '0.0524'}
+{'epoch': 6, 'loss': '7.1009'}
+{'Epoch': 6, 'HIT@5': '0.0560', 'NDCG@5': '0.0392', 'HIT@10': '0.0827', 'NDCG@10': '0.0478', 'HIT@20': '0.1158', 'NDCG@20': '0.0561'}
+{'epoch': 7, 'loss': '7.0168'}
+{'Epoch': 7, 'HIT@5': '0.0538', 'NDCG@5': '0.0374', 'HIT@10': '0.0814', 'NDCG@10': '0.0463', 'HIT@20': '0.1186', 'NDCG@20': '0.0557'}
+{'epoch': 8, 'loss': '6.9496'}
+{'Epoch': 8, 'HIT@5': '0.0566', 'NDCG@5': '0.0393', 'HIT@10': '0.0821', 'NDCG@10': '0.0475', 'HIT@20': '0.1202', 'NDCG@20': '0.0571'}
+{'epoch': 9, 'loss': '6.8907'}
+{'Epoch': 9, 'HIT@5': '0.0598', 'NDCG@5': '0.0410', 'HIT@10': '0.0856', 'NDCG@10': '0.0494', 'HIT@20': '0.1227', 'NDCG@20': '0.0586'}
+{'epoch': 10, 'loss': '6.8485'}
+{'Epoch': 10, 'HIT@5': '0.0575', 'NDCG@5': '0.0405', 'HIT@10': '0.0859', 'NDCG@10': '0.0497', 'HIT@20': '0.1251', 'NDCG@20': '0.0596'}
+{'epoch': 11, 'loss': '6.8047'}
+{'Epoch': 11, 'HIT@5': '0.0587', 'NDCG@5': '0.0407', 'HIT@10': '0.0885', 'NDCG@10': '0.0502', 'HIT@20': '0.1263', 'NDCG@20': '0.0597'}
+{'epoch': 12, 'loss': '6.7678'}
+{'Epoch': 12, 'HIT@5': '0.0593', 'NDCG@5': '0.0411', 'HIT@10': '0.0861', 'NDCG@10': '0.0497', 'HIT@20': '0.1236', 'NDCG@20': '0.0591'}
+{'epoch': 13, 'loss': '6.7359'}
+{'Epoch': 13, 'HIT@5': '0.0573', 'NDCG@5': '0.0397', 'HIT@10': '0.0844', 'NDCG@10': '0.0484', 'HIT@20': '0.1223', 'NDCG@20': '0.0580'}
+{'epoch': 14, 'loss': '6.7075'}
+{'Epoch': 14, 'HIT@5': '0.0611', 'NDCG@5': '0.0424', 'HIT@10': '0.0887', 'NDCG@10': '0.0513', 'HIT@20': '0.1239', 'NDCG@20': '0.0601'}
+{'epoch': 15, 'loss': '6.6850'}
+{'Epoch': 15, 'HIT@5': '0.0609', 'NDCG@5': '0.0418', 'HIT@10': '0.0876', 'NDCG@10': '0.0504', 'HIT@20': '0.1246', 'NDCG@20': '0.0597'}
+{'epoch': 16, 'loss': '6.6595'}
+{'Epoch': 16, 'HIT@5': '0.0604', 'NDCG@5': '0.0423', 'HIT@10': '0.0891', 'NDCG@10': '0.0515', 'HIT@20': '0.1245', 'NDCG@20': '0.0604'}
+{'epoch': 17, 'loss': '6.6424'}
+{'Epoch': 17, 'HIT@5': '0.0603', 'NDCG@5': '0.0422', 'HIT@10': '0.0890', 'NDCG@10': '0.0515', 'HIT@20': '0.1262', 'NDCG@20': '0.0609'}
+{'epoch': 18, 'loss': '6.6226'}
+{'Epoch': 18, 'HIT@5': '0.0602', 'NDCG@5': '0.0418', 'HIT@10': '0.0887', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0600'}
+{'epoch': 19, 'loss': '6.6110'}
+{'Epoch': 19, 'HIT@5': '0.0620', 'NDCG@5': '0.0440', 'HIT@10': '0.0912', 'NDCG@10': '0.0533', 'HIT@20': '0.1264', 'NDCG@20': '0.0622'}
+{'epoch': 20, 'loss': '6.5879'}
+{'Epoch': 20, 'HIT@5': '0.0616', 'NDCG@5': '0.0423', 'HIT@10': '0.0885', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0601'}
+{'epoch': 21, 'loss': '6.5729'}
+{'Epoch': 21, 'HIT@5': '0.0617', 'NDCG@5': '0.0430', 'HIT@10': '0.0894', 'NDCG@10': '0.0519', 'HIT@20': '0.1265', 'NDCG@20': '0.0613'}
+{'epoch': 22, 'loss': '6.5611'}
+{'Epoch': 22, 'HIT@5': '0.0597', 'NDCG@5': '0.0410', 'HIT@10': '0.0882', 'NDCG@10': '0.0502', 'HIT@20': '0.1241', 'NDCG@20': '0.0593'}
+{'epoch': 23, 'loss': '6.5480'}
+{'Epoch': 23, 'HIT@5': '0.0590', 'NDCG@5': '0.0408', 'HIT@10': '0.0864', 'NDCG@10': '0.0496', 'HIT@20': '0.1261', 'NDCG@20': '0.0596'}
+{'epoch': 24, 'loss': '6.5382'}
+{'Epoch': 24, 'HIT@5': '0.0616', 'NDCG@5': '0.0434', 'HIT@10': '0.0891', 'NDCG@10': '0.0523', 'HIT@20': '0.1252', 'NDCG@20': '0.0614'}
+{'epoch': 25, 'loss': '6.5256'}
+{'Epoch': 25, 'HIT@5': '0.0619', 'NDCG@5': '0.0436', 'HIT@10': '0.0912', 'NDCG@10': '0.0530', 'HIT@20': '0.1273', 'NDCG@20': '0.0621'}
+{'epoch': 26, 'loss': '6.5156'}
+{'Epoch': 26, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0913', 'NDCG@10': '0.0523', 'HIT@20': '0.1269', 'NDCG@20': '0.0613'}
+{'epoch': 27, 'loss': '6.5063'}
+{'Epoch': 27, 'HIT@5': '0.0642', 'NDCG@5': '0.0452', 'HIT@10': '0.0902', 'NDCG@10': '0.0536', 'HIT@20': '0.1273', 'NDCG@20': '0.0629'}
+{'epoch': 28, 'loss': '6.4937'}
+{'Epoch': 28, 'HIT@5': '0.0624', 'NDCG@5': '0.0433', 'HIT@10': '0.0890', 'NDCG@10': '0.0519', 'HIT@20': '0.1252', 'NDCG@20': '0.0611'}
+{'epoch': 29, 'loss': '6.4844'}
+{'Epoch': 29, 'HIT@5': '0.0627', 'NDCG@5': '0.0429', 'HIT@10': '0.0904', 'NDCG@10': '0.0519', 'HIT@20': '0.1264', 'NDCG@20': '0.0609'}
+{'epoch': 30, 'loss': '6.4767'}
+{'Epoch': 30, 'HIT@5': '0.0646', 'NDCG@5': '0.0450', 'HIT@10': '0.0913', 'NDCG@10': '0.0536', 'HIT@20': '0.1264', 'NDCG@20': '0.0624'}
+{'epoch': 31, 'loss': '6.4756'}
+{'Epoch': 31, 'HIT@5': '0.0621', 'NDCG@5': '0.0424', 'HIT@10': '0.0914', 'NDCG@10': '0.0519', 'HIT@20': '0.1278', 'NDCG@20': '0.0610'}
+{'epoch': 32, 'loss': '6.4591'}
+{'Epoch': 32, 'HIT@5': '0.0622', 'NDCG@5': '0.0422', 'HIT@10': '0.0905', 'NDCG@10': '0.0513', 'HIT@20': '0.1277', 'NDCG@20': '0.0607'}
+{'epoch': 33, 'loss': '6.4561'}
+{'Epoch': 33, 'HIT@5': '0.0628', 'NDCG@5': '0.0436', 'HIT@10': '0.0910', 'NDCG@10': '0.0527', 'HIT@20': '0.1263', 'NDCG@20': '0.0616'}
+{'epoch': 34, 'loss': '6.4416'}
+{'Epoch': 34, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0936', 'NDCG@10': '0.0531', 'HIT@20': '0.1278', 'NDCG@20': '0.0617'}
+{'epoch': 35, 'loss': '6.4371'}
+{'Epoch': 35, 'HIT@5': '0.0649', 'NDCG@5': '0.0445', 'HIT@10': '0.0929', 'NDCG@10': '0.0535', 'HIT@20': '0.1273', 'NDCG@20': '0.0622'}
+{'epoch': 36, 'loss': '6.4301'}
+{'Epoch': 36, 'HIT@5': '0.0642', 'NDCG@5': '0.0441', 'HIT@10': '0.0925', 'NDCG@10': '0.0532', 'HIT@20': '0.1272', 'NDCG@20': '0.0619'}
+{'epoch': 37, 'loss': '6.4198'}
+{'Epoch': 37, 'HIT@5': '0.0624', 'NDCG@5': '0.0434', 'HIT@10': '0.0913', 'NDCG@10': '0.0527', 'HIT@20': '0.1262', 'NDCG@20': '0.0614'}
+{'epoch': 38, 'loss': '6.4174'}
+{'Epoch': 38, 'HIT@5': '0.0613', 'NDCG@5': '0.0421', 'HIT@10': '0.0912', 'NDCG@10': '0.0517', 'HIT@20': '0.1297', 'NDCG@20': '0.0614'}
+{'epoch': 39, 'loss': '6.4110'}
+{'Epoch': 39, 'HIT@5': '0.0629', 'NDCG@5': '0.0434', 'HIT@10': '0.0921', 'NDCG@10': '0.0528', 'HIT@20': '0.1288', 'NDCG@20': '0.0620'}
+{'epoch': 40, 'loss': '6.4045'}
+{'Epoch': 40, 'HIT@5': '0.0647', 'NDCG@5': '0.0449', 'HIT@10': '0.0925', 'NDCG@10': '0.0538', 'HIT@20': '0.1286', 'NDCG@20': '0.0630'}
+{'epoch': 41, 'loss': '6.3990'}
+{'Epoch': 41, 'HIT@5': '0.0637', 'NDCG@5': '0.0436', 'HIT@10': '0.0927', 'NDCG@10': '0.0530', 'HIT@20': '0.1299', 'NDCG@20': '0.0623'}
+{'epoch': 42, 'loss': '6.3932'}
+{'Epoch': 42, 'HIT@5': '0.0630', 'NDCG@5': '0.0433', 'HIT@10': '0.0924', 'NDCG@10': '0.0528', 'HIT@20': '0.1276', 'NDCG@20': '0.0616'}
+{'epoch': 43, 'loss': '6.3880'}
+{'Epoch': 43, 'HIT@5': '0.0632', 'NDCG@5': '0.0434', 'HIT@10': '0.0916', 'NDCG@10': '0.0525', 'HIT@20': '0.1263', 'NDCG@20': '0.0612'}
+{'epoch': 44, 'loss': '6.3777'}
+{'Epoch': 44, 'HIT@5': '0.0647', 'NDCG@5': '0.0451', 'HIT@10': '0.0938', 'NDCG@10': '0.0544', 'HIT@20': '0.1298', 'NDCG@20': '0.0635'}
+{'epoch': 45, 'loss': '6.3772'}
+{'Epoch': 45, 'HIT@5': '0.0652', 'NDCG@5': '0.0459', 'HIT@10': '0.0939', 'NDCG@10': '0.0552', 'HIT@20': '0.1298', 'NDCG@20': '0.0642'}
+{'epoch': 46, 'loss': '6.3706'}
+{'Epoch': 46, 'HIT@5': '0.0620', 'NDCG@5': '0.0427', 'HIT@10': '0.0916', 'NDCG@10': '0.0523', 'HIT@20': '0.1272', 'NDCG@20': '0.0612'}
+{'epoch': 47, 'loss': '6.3669'}
+{'Epoch': 47, 'HIT@5': '0.0633', 'NDCG@5': '0.0443', 'HIT@10': '0.0936', 'NDCG@10': '0.0541', 'HIT@20': '0.1288', 'NDCG@20': '0.0629'}
+{'epoch': 48, 'loss': '6.3618'}
+{'Epoch': 48, 'HIT@5': '0.0644', 'NDCG@5': '0.0444', 'HIT@10': '0.0948', 'NDCG@10': '0.0542', 'HIT@20': '0.1293', 'NDCG@20': '0.0629'}
+{'epoch': 49, 'loss': '6.3552'}
+{'Epoch': 49, 'HIT@5': '0.0626', 'NDCG@5': '0.0433', 'HIT@10': '0.0912', 'NDCG@10': '0.0525', 'HIT@20': '0.1263', 'NDCG@20': '0.0614'}
+{'epoch': 50, 'loss': '6.3516'}
+{'Epoch': 50, 'HIT@5': '0.0617', 'NDCG@5': '0.0423', 'HIT@10': '0.0912', 'NDCG@10': '0.0518', 'HIT@20': '0.1289', 'NDCG@20': '0.0613'}
+{'epoch': 51, 'loss': '6.3432'}
+{'Epoch': 51, 'HIT@5': '0.0637', 'NDCG@5': '0.0442', 'HIT@10': '0.0931', 'NDCG@10': '0.0536', 'HIT@20': '0.1290', 'NDCG@20': '0.0626'}
+{'epoch': 52, 'loss': '6.3445'}
+{'Epoch': 52, 'HIT@5': '0.0637', 'NDCG@5': '0.0438', 'HIT@10': '0.0932', 'NDCG@10': '0.0533', 'HIT@20': '0.1276', 'NDCG@20': '0.0620'}
+{'epoch': 53, 'loss': '6.3433'}
+{'Epoch': 53, 'HIT@5': '0.0635', 'NDCG@5': '0.0438', 'HIT@10': '0.0920', 'NDCG@10': '0.0529', 'HIT@20': '0.1293', 'NDCG@20': '0.0623'}
+{'epoch': 54, 'loss': '6.3349'}
+{'Epoch': 54, 'HIT@5': '0.0634', 'NDCG@5': '0.0440', 'HIT@10': '0.0926', 'NDCG@10': '0.0535', 'HIT@20': '0.1297', 'NDCG@20': '0.0628'}
+{'epoch': 55, 'loss': '6.3302'}
+{'Epoch': 55, 'HIT@5': '0.0646', 'NDCG@5': '0.0447', 'HIT@10': '0.0944', 'NDCG@10': '0.0543', 'HIT@20': '0.1285', 'NDCG@20': '0.0629'}
+{'epoch': 56, 'loss': '6.3294'}
+{'Epoch': 56, 'HIT@5': '0.0651', 'NDCG@5': '0.0449', 'HIT@10': '0.0924', 'NDCG@10': '0.0537', 'HIT@20': '0.1285', 'NDCG@20': '0.0628'}
+{'epoch': 57, 'loss': '6.3228'}
+{'Epoch': 57, 'HIT@5': '0.0646', 'NDCG@5': '0.0440', 'HIT@10': '0.0933', 'NDCG@10': '0.0532', 'HIT@20': '0.1292', 'NDCG@20': '0.0622'}
+{'epoch': 58, 'loss': '6.3209'}
+{'Epoch': 58, 'HIT@5': '0.0633', 'NDCG@5': '0.0438', 'HIT@10': '0.0939', 'NDCG@10': '0.0536', 'HIT@20': '0.1270', 'NDCG@20': '0.0619'}
+{'epoch': 59, 'loss': '6.3160'}
+{'Epoch': 59, 'HIT@5': '0.0646', 'NDCG@5': '0.0448', 'HIT@10': '0.0933', 'NDCG@10': '0.0540', 'HIT@20': '0.1291', 'NDCG@20': '0.0630'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'epoch': 1, 'loss': '8.3803'}
+{'Epoch': 1, 'HIT@5': '0.0278', 'NDCG@5': '0.0187', 'HIT@10': '0.0436', 'NDCG@10': '0.0237', 'HIT@20': '0.0678', 'NDCG@20': '0.0298'}
+{'epoch': 2, 'loss': '7.8980'}
+{'Epoch': 2, 'HIT@5': '0.0373', 'NDCG@5': '0.0254', 'HIT@10': '0.0560', 'NDCG@10': '0.0315', 'HIT@20': '0.0852', 'NDCG@20': '0.0388'}
+{'epoch': 3, 'loss': '7.5791'}
+{'Epoch': 3, 'HIT@5': '0.0468', 'NDCG@5': '0.0329', 'HIT@10': '0.0698', 'NDCG@10': '0.0403', 'HIT@20': '0.1019', 'NDCG@20': '0.0484'}
+{'epoch': 4, 'loss': '7.3671'}
+{'Epoch': 4, 'HIT@5': '0.0506', 'NDCG@5': '0.0346', 'HIT@10': '0.0741', 'NDCG@10': '0.0421', 'HIT@20': '0.1083', 'NDCG@20': '0.0507'}
+{'epoch': 5, 'loss': '7.2134'}
+{'Epoch': 5, 'HIT@5': '0.0508', 'NDCG@5': '0.0351', 'HIT@10': '0.0745', 'NDCG@10': '0.0428', 'HIT@20': '0.1127', 'NDCG@20': '0.0524'}
+{'epoch': 6, 'loss': '7.1009'}
+{'Epoch': 6, 'HIT@5': '0.0560', 'NDCG@5': '0.0392', 'HIT@10': '0.0827', 'NDCG@10': '0.0478', 'HIT@20': '0.1158', 'NDCG@20': '0.0561'}
+{'epoch': 7, 'loss': '7.0168'}
+{'Epoch': 7, 'HIT@5': '0.0538', 'NDCG@5': '0.0374', 'HIT@10': '0.0814', 'NDCG@10': '0.0463', 'HIT@20': '0.1186', 'NDCG@20': '0.0557'}
+{'epoch': 8, 'loss': '6.9496'}
+{'Epoch': 8, 'HIT@5': '0.0566', 'NDCG@5': '0.0393', 'HIT@10': '0.0821', 'NDCG@10': '0.0475', 'HIT@20': '0.1202', 'NDCG@20': '0.0571'}
+{'epoch': 9, 'loss': '6.8907'}
+{'Epoch': 9, 'HIT@5': '0.0598', 'NDCG@5': '0.0410', 'HIT@10': '0.0856', 'NDCG@10': '0.0494', 'HIT@20': '0.1227', 'NDCG@20': '0.0586'}
+{'epoch': 10, 'loss': '6.8485'}
+{'Epoch': 10, 'HIT@5': '0.0575', 'NDCG@5': '0.0405', 'HIT@10': '0.0859', 'NDCG@10': '0.0497', 'HIT@20': '0.1251', 'NDCG@20': '0.0596'}
+{'epoch': 11, 'loss': '6.8047'}
+{'Epoch': 11, 'HIT@5': '0.0587', 'NDCG@5': '0.0407', 'HIT@10': '0.0885', 'NDCG@10': '0.0502', 'HIT@20': '0.1263', 'NDCG@20': '0.0597'}
+{'epoch': 12, 'loss': '6.7678'}
+{'Epoch': 12, 'HIT@5': '0.0593', 'NDCG@5': '0.0411', 'HIT@10': '0.0861', 'NDCG@10': '0.0497', 'HIT@20': '0.1236', 'NDCG@20': '0.0591'}
+{'epoch': 13, 'loss': '6.7359'}
+{'Epoch': 13, 'HIT@5': '0.0573', 'NDCG@5': '0.0397', 'HIT@10': '0.0844', 'NDCG@10': '0.0484', 'HIT@20': '0.1223', 'NDCG@20': '0.0580'}
+{'epoch': 14, 'loss': '6.7075'}
+{'Epoch': 14, 'HIT@5': '0.0611', 'NDCG@5': '0.0424', 'HIT@10': '0.0887', 'NDCG@10': '0.0513', 'HIT@20': '0.1239', 'NDCG@20': '0.0601'}
+{'epoch': 15, 'loss': '6.6850'}
+{'Epoch': 15, 'HIT@5': '0.0609', 'NDCG@5': '0.0418', 'HIT@10': '0.0876', 'NDCG@10': '0.0504', 'HIT@20': '0.1246', 'NDCG@20': '0.0597'}
+{'epoch': 16, 'loss': '6.6595'}
+{'Epoch': 16, 'HIT@5': '0.0604', 'NDCG@5': '0.0423', 'HIT@10': '0.0891', 'NDCG@10': '0.0515', 'HIT@20': '0.1245', 'NDCG@20': '0.0604'}
+{'epoch': 17, 'loss': '6.6424'}
+{'Epoch': 17, 'HIT@5': '0.0603', 'NDCG@5': '0.0422', 'HIT@10': '0.0890', 'NDCG@10': '0.0515', 'HIT@20': '0.1262', 'NDCG@20': '0.0609'}
+{'epoch': 18, 'loss': '6.6226'}
+{'Epoch': 18, 'HIT@5': '0.0602', 'NDCG@5': '0.0418', 'HIT@10': '0.0887', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0600'}
+{'epoch': 19, 'loss': '6.6110'}
+{'Epoch': 19, 'HIT@5': '0.0620', 'NDCG@5': '0.0440', 'HIT@10': '0.0912', 'NDCG@10': '0.0533', 'HIT@20': '0.1264', 'NDCG@20': '0.0622'}
+{'epoch': 20, 'loss': '6.5879'}
+{'Epoch': 20, 'HIT@5': '0.0616', 'NDCG@5': '0.0423', 'HIT@10': '0.0885', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0601'}
+{'epoch': 21, 'loss': '6.5729'}
+{'Epoch': 21, 'HIT@5': '0.0617', 'NDCG@5': '0.0430', 'HIT@10': '0.0894', 'NDCG@10': '0.0519', 'HIT@20': '0.1265', 'NDCG@20': '0.0613'}
+{'epoch': 22, 'loss': '6.5611'}
+{'Epoch': 22, 'HIT@5': '0.0597', 'NDCG@5': '0.0410', 'HIT@10': '0.0882', 'NDCG@10': '0.0502', 'HIT@20': '0.1241', 'NDCG@20': '0.0593'}
+{'epoch': 23, 'loss': '6.5480'}
+{'Epoch': 23, 'HIT@5': '0.0590', 'NDCG@5': '0.0408', 'HIT@10': '0.0864', 'NDCG@10': '0.0496', 'HIT@20': '0.1261', 'NDCG@20': '0.0596'}
+{'epoch': 24, 'loss': '6.5382'}
+{'Epoch': 24, 'HIT@5': '0.0616', 'NDCG@5': '0.0434', 'HIT@10': '0.0891', 'NDCG@10': '0.0523', 'HIT@20': '0.1252', 'NDCG@20': '0.0614'}
+{'epoch': 25, 'loss': '6.5256'}
+{'Epoch': 25, 'HIT@5': '0.0619', 'NDCG@5': '0.0436', 'HIT@10': '0.0912', 'NDCG@10': '0.0530', 'HIT@20': '0.1273', 'NDCG@20': '0.0621'}
+{'epoch': 26, 'loss': '6.5156'}
+{'Epoch': 26, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0913', 'NDCG@10': '0.0523', 'HIT@20': '0.1269', 'NDCG@20': '0.0613'}
+{'epoch': 27, 'loss': '6.5063'}
+{'Epoch': 27, 'HIT@5': '0.0642', 'NDCG@5': '0.0452', 'HIT@10': '0.0902', 'NDCG@10': '0.0536', 'HIT@20': '0.1273', 'NDCG@20': '0.0629'}
+{'epoch': 28, 'loss': '6.4937'}
+{'Epoch': 28, 'HIT@5': '0.0624', 'NDCG@5': '0.0433', 'HIT@10': '0.0890', 'NDCG@10': '0.0519', 'HIT@20': '0.1252', 'NDCG@20': '0.0611'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='0', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'epoch': 1, 'loss': '8.3803'}
+{'Epoch': 1, 'HIT@5': '0.0278', 'NDCG@5': '0.0187', 'HIT@10': '0.0436', 'NDCG@10': '0.0237', 'HIT@20': '0.0678', 'NDCG@20': '0.0298'}
+{'epoch': 2, 'loss': '7.8980'}
+{'Epoch': 2, 'HIT@5': '0.0373', 'NDCG@5': '0.0254', 'HIT@10': '0.0560', 'NDCG@10': '0.0315', 'HIT@20': '0.0852', 'NDCG@20': '0.0388'}
+{'epoch': 3, 'loss': '7.5791'}
+{'Epoch': 3, 'HIT@5': '0.0468', 'NDCG@5': '0.0329', 'HIT@10': '0.0698', 'NDCG@10': '0.0403', 'HIT@20': '0.1019', 'NDCG@20': '0.0484'}
+{'epoch': 4, 'loss': '7.3671'}
+{'Epoch': 4, 'HIT@5': '0.0506', 'NDCG@5': '0.0346', 'HIT@10': '0.0741', 'NDCG@10': '0.0421', 'HIT@20': '0.1083', 'NDCG@20': '0.0507'}
+{'epoch': 5, 'loss': '7.2134'}
+{'Epoch': 5, 'HIT@5': '0.0508', 'NDCG@5': '0.0351', 'HIT@10': '0.0745', 'NDCG@10': '0.0428', 'HIT@20': '0.1127', 'NDCG@20': '0.0524'}
+{'epoch': 6, 'loss': '7.1009'}
+{'Epoch': 6, 'HIT@5': '0.0560', 'NDCG@5': '0.0392', 'HIT@10': '0.0827', 'NDCG@10': '0.0478', 'HIT@20': '0.1158', 'NDCG@20': '0.0561'}
+{'epoch': 7, 'loss': '7.0168'}
+{'Epoch': 7, 'HIT@5': '0.0538', 'NDCG@5': '0.0374', 'HIT@10': '0.0814', 'NDCG@10': '0.0463', 'HIT@20': '0.1186', 'NDCG@20': '0.0557'}
+{'epoch': 8, 'loss': '6.9496'}
+{'Epoch': 8, 'HIT@5': '0.0566', 'NDCG@5': '0.0393', 'HIT@10': '0.0821', 'NDCG@10': '0.0475', 'HIT@20': '0.1202', 'NDCG@20': '0.0571'}
+{'epoch': 9, 'loss': '6.8907'}
+{'Epoch': 9, 'HIT@5': '0.0598', 'NDCG@5': '0.0410', 'HIT@10': '0.0856', 'NDCG@10': '0.0494', 'HIT@20': '0.1227', 'NDCG@20': '0.0586'}
+{'epoch': 10, 'loss': '6.8485'}
+{'Epoch': 10, 'HIT@5': '0.0575', 'NDCG@5': '0.0405', 'HIT@10': '0.0859', 'NDCG@10': '0.0497', 'HIT@20': '0.1251', 'NDCG@20': '0.0596'}
+{'epoch': 11, 'loss': '6.8047'}
+{'Epoch': 11, 'HIT@5': '0.0587', 'NDCG@5': '0.0407', 'HIT@10': '0.0885', 'NDCG@10': '0.0502', 'HIT@20': '0.1263', 'NDCG@20': '0.0597'}
+{'epoch': 12, 'loss': '6.7678'}
+{'Epoch': 12, 'HIT@5': '0.0593', 'NDCG@5': '0.0411', 'HIT@10': '0.0861', 'NDCG@10': '0.0497', 'HIT@20': '0.1236', 'NDCG@20': '0.0591'}
+{'epoch': 13, 'loss': '6.7359'}
+{'Epoch': 13, 'HIT@5': '0.0573', 'NDCG@5': '0.0397', 'HIT@10': '0.0844', 'NDCG@10': '0.0484', 'HIT@20': '0.1223', 'NDCG@20': '0.0580'}
+{'epoch': 14, 'loss': '6.7075'}
+{'Epoch': 14, 'HIT@5': '0.0611', 'NDCG@5': '0.0424', 'HIT@10': '0.0887', 'NDCG@10': '0.0513', 'HIT@20': '0.1239', 'NDCG@20': '0.0601'}
+{'epoch': 15, 'loss': '6.6850'}
+{'Epoch': 15, 'HIT@5': '0.0609', 'NDCG@5': '0.0418', 'HIT@10': '0.0876', 'NDCG@10': '0.0504', 'HIT@20': '0.1246', 'NDCG@20': '0.0597'}
+{'epoch': 16, 'loss': '6.6595'}
+{'Epoch': 16, 'HIT@5': '0.0604', 'NDCG@5': '0.0423', 'HIT@10': '0.0891', 'NDCG@10': '0.0515', 'HIT@20': '0.1245', 'NDCG@20': '0.0604'}
+{'epoch': 17, 'loss': '6.6424'}
+{'Epoch': 17, 'HIT@5': '0.0603', 'NDCG@5': '0.0422', 'HIT@10': '0.0890', 'NDCG@10': '0.0515', 'HIT@20': '0.1262', 'NDCG@20': '0.0609'}
+{'epoch': 18, 'loss': '6.6226'}
+{'Epoch': 18, 'HIT@5': '0.0602', 'NDCG@5': '0.0418', 'HIT@10': '0.0887', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0600'}
+{'epoch': 19, 'loss': '6.6110'}
+{'Epoch': 19, 'HIT@5': '0.0620', 'NDCG@5': '0.0440', 'HIT@10': '0.0912', 'NDCG@10': '0.0533', 'HIT@20': '0.1264', 'NDCG@20': '0.0622'}
+{'epoch': 20, 'loss': '6.5879'}
+{'Epoch': 20, 'HIT@5': '0.0616', 'NDCG@5': '0.0423', 'HIT@10': '0.0885', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0601'}
+{'epoch': 21, 'loss': '6.5729'}
+{'Epoch': 21, 'HIT@5': '0.0617', 'NDCG@5': '0.0430', 'HIT@10': '0.0894', 'NDCG@10': '0.0519', 'HIT@20': '0.1265', 'NDCG@20': '0.0613'}
+{'epoch': 22, 'loss': '6.5611'}
+{'Epoch': 22, 'HIT@5': '0.0597', 'NDCG@5': '0.0410', 'HIT@10': '0.0882', 'NDCG@10': '0.0502', 'HIT@20': '0.1241', 'NDCG@20': '0.0593'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=100, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 23, 'loss': '6.5480'}
+{'Epoch': 23, 'HIT@5': '0.0590', 'NDCG@5': '0.0408', 'HIT@10': '0.0864', 'NDCG@10': '0.0496', 'HIT@20': '0.1261', 'NDCG@20': '0.0596'}
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'epoch': 1, 'loss': '8.3803'}
+{'Epoch': 1, 'HIT@5': '0.0278', 'NDCG@5': '0.0187', 'HIT@10': '0.0436', 'NDCG@10': '0.0237', 'HIT@20': '0.0678', 'NDCG@20': '0.0298'}
+{'epoch': 24, 'loss': '6.5382'}
+{'epoch': 2, 'loss': '7.8980'}
+{'Epoch': 24, 'HIT@5': '0.0616', 'NDCG@5': '0.0434', 'HIT@10': '0.0891', 'NDCG@10': '0.0523', 'HIT@20': '0.1252', 'NDCG@20': '0.0614'}
+{'Epoch': 2, 'HIT@5': '0.0373', 'NDCG@5': '0.0254', 'HIT@10': '0.0560', 'NDCG@10': '0.0315', 'HIT@20': '0.0852', 'NDCG@20': '0.0388'}
+{'epoch': 3, 'loss': '7.5791'}
+{'Epoch': 3, 'HIT@5': '0.0468', 'NDCG@5': '0.0329', 'HIT@10': '0.0698', 'NDCG@10': '0.0403', 'HIT@20': '0.1019', 'NDCG@20': '0.0484'}
+{'epoch': 4, 'loss': '7.3671'}
+{'epoch': 25, 'loss': '6.5256'}
+{'Epoch': 4, 'HIT@5': '0.0506', 'NDCG@5': '0.0346', 'HIT@10': '0.0741', 'NDCG@10': '0.0421', 'HIT@20': '0.1083', 'NDCG@20': '0.0507'}
+{'epoch': 5, 'loss': '7.2134'}
+{'Epoch': 5, 'HIT@5': '0.0508', 'NDCG@5': '0.0351', 'HIT@10': '0.0745', 'NDCG@10': '0.0428', 'HIT@20': '0.1127', 'NDCG@20': '0.0524'}
+{'epoch': 6, 'loss': '7.1009'}
+{'Epoch': 6, 'HIT@5': '0.0560', 'NDCG@5': '0.0392', 'HIT@10': '0.0827', 'NDCG@10': '0.0478', 'HIT@20': '0.1158', 'NDCG@20': '0.0561'}
+{'epoch': 7, 'loss': '7.0168'}
+{'Epoch': 7, 'HIT@5': '0.0538', 'NDCG@5': '0.0374', 'HIT@10': '0.0814', 'NDCG@10': '0.0463', 'HIT@20': '0.1186', 'NDCG@20': '0.0557'}
+{'epoch': 8, 'loss': '6.9496'}
+{'Epoch': 8, 'HIT@5': '0.0566', 'NDCG@5': '0.0393', 'HIT@10': '0.0821', 'NDCG@10': '0.0475', 'HIT@20': '0.1202', 'NDCG@20': '0.0571'}
+{'epoch': 9, 'loss': '6.8907'}
+{'Epoch': 9, 'HIT@5': '0.0598', 'NDCG@5': '0.0410', 'HIT@10': '0.0856', 'NDCG@10': '0.0494', 'HIT@20': '0.1227', 'NDCG@20': '0.0586'}
+{'epoch': 10, 'loss': '6.8485'}
+{'Epoch': 10, 'HIT@5': '0.0575', 'NDCG@5': '0.0405', 'HIT@10': '0.0859', 'NDCG@10': '0.0497', 'HIT@20': '0.1251', 'NDCG@20': '0.0596'}
+{'epoch': 11, 'loss': '6.8047'}
+{'Epoch': 11, 'HIT@5': '0.0587', 'NDCG@5': '0.0407', 'HIT@10': '0.0885', 'NDCG@10': '0.0502', 'HIT@20': '0.1263', 'NDCG@20': '0.0597'}
+{'epoch': 12, 'loss': '6.7678'}
+{'Epoch': 12, 'HIT@5': '0.0593', 'NDCG@5': '0.0411', 'HIT@10': '0.0861', 'NDCG@10': '0.0497', 'HIT@20': '0.1236', 'NDCG@20': '0.0591'}
+{'epoch': 13, 'loss': '6.7359'}
+{'Epoch': 13, 'HIT@5': '0.0573', 'NDCG@5': '0.0397', 'HIT@10': '0.0844', 'NDCG@10': '0.0484', 'HIT@20': '0.1223', 'NDCG@20': '0.0580'}
+{'epoch': 14, 'loss': '6.7075'}
+{'Epoch': 14, 'HIT@5': '0.0611', 'NDCG@5': '0.0424', 'HIT@10': '0.0887', 'NDCG@10': '0.0513', 'HIT@20': '0.1239', 'NDCG@20': '0.0601'}
+{'epoch': 15, 'loss': '6.6850'}
+{'Epoch': 15, 'HIT@5': '0.0609', 'NDCG@5': '0.0418', 'HIT@10': '0.0876', 'NDCG@10': '0.0504', 'HIT@20': '0.1246', 'NDCG@20': '0.0597'}
+{'epoch': 16, 'loss': '6.6595'}
+{'Epoch': 16, 'HIT@5': '0.0604', 'NDCG@5': '0.0423', 'HIT@10': '0.0891', 'NDCG@10': '0.0515', 'HIT@20': '0.1245', 'NDCG@20': '0.0604'}
+{'epoch': 17, 'loss': '6.6424'}
+{'Epoch': 17, 'HIT@5': '0.0603', 'NDCG@5': '0.0422', 'HIT@10': '0.0890', 'NDCG@10': '0.0515', 'HIT@20': '0.1262', 'NDCG@20': '0.0609'}
+{'epoch': 18, 'loss': '6.6226'}
+{'Epoch': 18, 'HIT@5': '0.0602', 'NDCG@5': '0.0418', 'HIT@10': '0.0887', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0600'}
+{'epoch': 19, 'loss': '6.6110'}
+{'Epoch': 19, 'HIT@5': '0.0620', 'NDCG@5': '0.0440', 'HIT@10': '0.0912', 'NDCG@10': '0.0533', 'HIT@20': '0.1264', 'NDCG@20': '0.0622'}
+{'epoch': 20, 'loss': '6.5879'}
+{'Epoch': 20, 'HIT@5': '0.0616', 'NDCG@5': '0.0423', 'HIT@10': '0.0885', 'NDCG@10': '0.0509', 'HIT@20': '0.1250', 'NDCG@20': '0.0601'}
+{'epoch': 21, 'loss': '6.5729'}
+{'Epoch': 21, 'HIT@5': '0.0617', 'NDCG@5': '0.0430', 'HIT@10': '0.0894', 'NDCG@10': '0.0519', 'HIT@20': '0.1265', 'NDCG@20': '0.0613'}
+{'epoch': 22, 'loss': '6.5611'}
+{'Epoch': 22, 'HIT@5': '0.0597', 'NDCG@5': '0.0410', 'HIT@10': '0.0882', 'NDCG@10': '0.0502', 'HIT@20': '0.1241', 'NDCG@20': '0.0593'}
+{'epoch': 23, 'loss': '6.5480'}
+{'Epoch': 23, 'HIT@5': '0.0590', 'NDCG@5': '0.0408', 'HIT@10': '0.0864', 'NDCG@10': '0.0496', 'HIT@20': '0.1261', 'NDCG@20': '0.0596'}
+{'epoch': 24, 'loss': '6.5382'}
+{'Epoch': 24, 'HIT@5': '0.0616', 'NDCG@5': '0.0434', 'HIT@10': '0.0891', 'NDCG@10': '0.0523', 'HIT@20': '0.1252', 'NDCG@20': '0.0614'}
+{'epoch': 25, 'loss': '6.5256'}
+{'Epoch': 25, 'HIT@5': '0.0619', 'NDCG@5': '0.0436', 'HIT@10': '0.0912', 'NDCG@10': '0.0530', 'HIT@20': '0.1273', 'NDCG@20': '0.0621'}
+{'epoch': 26, 'loss': '6.5156'}
+{'Epoch': 26, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0913', 'NDCG@10': '0.0523', 'HIT@20': '0.1269', 'NDCG@20': '0.0613'}
+{'epoch': 27, 'loss': '6.5063'}
+{'Epoch': 27, 'HIT@5': '0.0642', 'NDCG@5': '0.0452', 'HIT@10': '0.0902', 'NDCG@10': '0.0536', 'HIT@20': '0.1273', 'NDCG@20': '0.0629'}
+{'epoch': 28, 'loss': '6.4937'}
+{'Epoch': 28, 'HIT@5': '0.0624', 'NDCG@5': '0.0433', 'HIT@10': '0.0890', 'NDCG@10': '0.0519', 'HIT@20': '0.1252', 'NDCG@20': '0.0611'}
+{'epoch': 29, 'loss': '6.4844'}
+{'Epoch': 29, 'HIT@5': '0.0627', 'NDCG@5': '0.0429', 'HIT@10': '0.0904', 'NDCG@10': '0.0519', 'HIT@20': '0.1264', 'NDCG@20': '0.0609'}
+{'epoch': 30, 'loss': '6.4767'}
+{'Epoch': 30, 'HIT@5': '0.0646', 'NDCG@5': '0.0450', 'HIT@10': '0.0913', 'NDCG@10': '0.0536', 'HIT@20': '0.1264', 'NDCG@20': '0.0624'}
+{'epoch': 31, 'loss': '6.4756'}
+{'Epoch': 31, 'HIT@5': '0.0621', 'NDCG@5': '0.0424', 'HIT@10': '0.0914', 'NDCG@10': '0.0519', 'HIT@20': '0.1278', 'NDCG@20': '0.0610'}
+{'epoch': 32, 'loss': '6.4591'}
+{'Epoch': 32, 'HIT@5': '0.0622', 'NDCG@5': '0.0422', 'HIT@10': '0.0905', 'NDCG@10': '0.0513', 'HIT@20': '0.1277', 'NDCG@20': '0.0607'}
+{'epoch': 33, 'loss': '6.4561'}
+{'Epoch': 33, 'HIT@5': '0.0628', 'NDCG@5': '0.0436', 'HIT@10': '0.0910', 'NDCG@10': '0.0527', 'HIT@20': '0.1263', 'NDCG@20': '0.0616'}
+{'epoch': 34, 'loss': '6.4416'}
+{'Epoch': 34, 'HIT@5': '0.0623', 'NDCG@5': '0.0430', 'HIT@10': '0.0936', 'NDCG@10': '0.0531', 'HIT@20': '0.1278', 'NDCG@20': '0.0617'}
+{'epoch': 35, 'loss': '6.4371'}
+{'Epoch': 35, 'HIT@5': '0.0649', 'NDCG@5': '0.0445', 'HIT@10': '0.0929', 'NDCG@10': '0.0535', 'HIT@20': '0.1273', 'NDCG@20': '0.0622'}
+{'epoch': 36, 'loss': '6.4301'}
+{'Epoch': 36, 'HIT@5': '0.0642', 'NDCG@5': '0.0441', 'HIT@10': '0.0925', 'NDCG@10': '0.0532', 'HIT@20': '0.1272', 'NDCG@20': '0.0619'}
+{'epoch': 37, 'loss': '6.4198'}
+{'Epoch': 37, 'HIT@5': '0.0624', 'NDCG@5': '0.0434', 'HIT@10': '0.0913', 'NDCG@10': '0.0527', 'HIT@20': '0.1262', 'NDCG@20': '0.0614'}
+{'Epoch': 0, 'HIT@5': '0.0333', 'NDCG@5': '0.0230', 'HIT@10': '0.0475', 'NDCG@10': '0.0275', 'HIT@20': '0.0679', 'NDCG@20': '0.0327'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0333', 'NDCG@5': '0.0230', 'HIT@10': '0.0475', 'NDCG@10': '0.0275', 'HIT@20': '0.0679', 'NDCG@20': '0.0327'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=64, num_hidden_layers=2, hidden_act='gelu', hidden_dropout_prob=0.5, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=2, attention_probs_dropout_prob=0.5, lr=0.001, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.0, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.1, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.3093'}
+{'Epoch': 0, 'HIT@5': '0.0108', 'NDCG@5': '0.0066', 'HIT@10': '0.0153', 'NDCG@10': '0.0080', 'HIT@20': '0.0236', 'NDCG@20': '0.0101'}
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0083', 'NDCG@5': '0.0054', 'HIT@10': '0.0128', 'NDCG@10': '0.0068', 'HIT@20': '0.0204', 'NDCG@20': '0.0087'}
+Namespace(data_dir='./data/', output_dir='output/', data_name='Beauty', do_eval=False, ckp=0, num_split=6, hidden_size=256, num_hidden_layers=3, hidden_act='gelu', hidden_dropout_prob=0.1, initializer_range=0.02, max_seq_length=50, backbone='SASRec', num_attention_heads=4, attention_probs_dropout_prob=0.1, lr=0.0005, batch_size=1024, epochs=1, no_cuda=False, log_freq=1, seed=42, weight_decay=0.01, adam_beta1=0.9, adam_beta2=0.999, gpu_id='5', N=200, M=10, neg_sampler='DNS', loss_type='InfoNCE', temperature=0.2, CL_type='Radical', start_epoch=30, K=0.05, tau=0.1, margin=1.0, cuda_condition=True, data_file='./data/Beauty', item_size=12103, log_file='output/SASRec-Beauty-0.txt')
+{'epoch': 0, 'loss': '9.2668'}
+{'Epoch': 0, 'HIT@5': '0.0039', 'NDCG@5': '0.0023', 'HIT@10': '0.0089', 'NDCG@10': '0.0039', 'HIT@20': '0.0169', 'NDCG@20': '0.0059'}
+{'Epoch': 0, 'HIT@5': '0.0033', 'NDCG@5': '0.0020', 'HIT@10': '0.0072', 'NDCG@10': '0.0032', 'HIT@20': '0.0138', 'NDCG@20': '0.0049'}
+SASRec-Beauty-0
+{'Epoch': 0, 'HIT@5': '0.0033', 'NDCG@5': '0.0020', 'HIT@10': '0.0072', 'NDCG@10': '0.0032', 'HIT@20': '0.0138', 'NDCG@20': '0.0049'}

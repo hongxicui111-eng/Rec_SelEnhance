@@ -1,0 +1,24 @@
+{
+  "snapshot_id": "snap_1779767838",
+  "timestamp": "2026-05-26 11:57:18",
+  "saved_files": [
+    "models.py",
+    "modules.py",
+    "trainers.py",
+    "datasets.py",
+    "utils.py",
+    "error_case_extractor.py",
+    "surprise_eval.py",
+    "run_finetune_full.py"
+  ],
+  "file_hashes": {
+    "models.py": "d23ffc3a465a",
+    "modules.py": "d62e3285d337",
+    "trainers.py": "14f650c984e4",
+    "datasets.py": "413b54b49249",
+    "utils.py": "0c6731292cfe",
+    "error_case_extractor.py": "06b0b13bc720",
+    "surprise_eval.py": "432e1fcde944",
+    "run_finetune_full.py": "eeee2fe6ec2f"
+  }
+}

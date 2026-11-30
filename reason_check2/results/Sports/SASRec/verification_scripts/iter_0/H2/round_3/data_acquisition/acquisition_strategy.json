@@ -1,0 +1,160 @@
+{
+  "strategies": [
+    {
+      "data_name": "模型预测结果文件 (user_pred_results.csv)",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载模型架构",
+          "description": "根据 models.py 和 modules.py 源码，使用模型运行参数构建 SASRec 模型实例，确保架构参数与 checkpoint 一致 (item_size=12103, hidden_size=64, num_hidden_layers=2 等)",
+          "output": "初始化的 SASRec 模型实例",
+          "dependencies": [
+            "model_file",
+            "modules_file",
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "加载 checkpoint 权重",
+          "description": "从 checkpoint 路径加载 state_dict，验证 tensor 形状匹配 (如 item_embeddings.weight: [12103, 64])",
+          "output": "loaded_model",
+          "dependencies": [
+            "step_1",
+            "checkpoint"
+          ]
+        },
+        {
+          "step_name": "加载测试数据",
+          "description": "读取 Sports_and_Outdoors_test.txt 文件，解析用户历史序列和 target 物品",
+          "output": "test_data (用户序列列表)",
+          "dependencies": [
+            "data_dir"
+          ]
+        },
+        {
+          "step_name": "运行推理并提取预测",
+          "description": "对每个用户序列运行 model.finetune() 或前向传播，获取 predictions_ids 和 scores，注册 hook 提取中间输出如需",
+          "output": "用户预测结果列表 (user_id, predictions_ids, scores)",
+          "dependencies": [
+            "step_2",
+            "step_3"
+          ]
+        },
+        {
+          "step_name": "保存预测结果",
+          "description": "将预测结果序列化为 CSV 文件，包含 user_id, history_length, predictions_ids, target_id, target_rank 等字段",
+          "output": "user_pred_results.csv",
+          "dependencies": [
+            "step_4"
+          ]
+        }
+      ],
+      "total_steps": 5,
+      "priority": "高"
+    },
+    {
+      "data_name": "基线模型性能数据 (无时间衰减)",
+      "data_type": "mixed",
+      "difficulty": "medium",
+      "acquisition_steps": [
+        {
+          "step_name": "确认基线模型配置",
+          "description": "检查 _model_info 中是否有基线模型 (无时间衰减) 的 checkpoint 或配置，确认 CL_type, start_epoch 等参数是否禁用时间衰减",
+          "output": "基线模型配置确认",
+          "dependencies": [
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "加载或运行基线模型",
+          "description": "如果已有基线 checkpoint 则加载，否则使用相同架构但禁用时间衰减机制运行推理",
+          "output": "基线模型实例",
+          "dependencies": [
+            "step_1",
+            "model_file"
+          ]
+        },
+        {
+          "step_name": "计算性能指标",
+          "description": "对测试数据运行基线模型，计算 HIT@5, HIT@10, HIT@20, NDCG@5, NDCG@10, NDCG@20 等指标",
+          "output": "基线模型 metrics_dict",
+          "dependencies": [
+            "step_2",
+            "test_data"
+          ]
+        },
+        {
+          "step_name": "按序列长度分组统计",
+          "description": "根据用户 history_ids 长度将用户分为短序列 (如<=5) 和长序列 (>5)，分别计算各组性能指标",
+          "output": "基线模型分组性能数据 (short_seq_metrics, long_seq_metrics)",
+          "dependencies": [
+            "step_3",
+            "user_pred_results"
+          ]
+        }
+      ],
+      "total_steps": 4,
+      "priority": "高"
+    },
+    {
+      "data_name": "时间衰减模型性能数据",
+      "data_type": "mixed",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "确认时间衰减模型配置",
+          "description": "检查当前 checkpoint 是否启用时间衰减 (CL_type=Radical, start_epoch=30, K=0.05 等参数)，确认这是时间衰减模型版本",
+          "output": "时间衰减模型配置确认",
+          "dependencies": [
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "加载时间衰减模型",
+          "description": "使用当前 checkpoint 路径加载模型，确保时间衰减机制在推理时生效",
+          "output": "时间衰减模型实例",
+          "dependencies": [
+            "step_1",
+            "checkpoint"
+          ]
+        },
+        {
+          "step_name": "运行推理并计算指标",
+          "description": "对测试数据运行时间衰减模型，计算整体性能指标 (HIT@K, NDCG@K)",
+          "output": "时间衰减模型整体 metrics_dict",
+          "dependencies": [
+            "step_2",
+            "test_data"
+          ]
+        },
+        {
+          "step_name": "按序列长度分组统计",
+          "description": "根据用户 history_ids 长度分组，分别计算短序列和长序列用户的性能指标，用于验证 25% 提升 claim",
+          "output": "时间衰减模型分组性能数据 (short_seq_metrics, long_seq_metrics)",
+          "dependencies": [
+            "step_3",
+            "user_pred_results"
+          ]
+        },
+        {
+          "step_name": "对比分析",
+          "description": "对比基线模型和时间衰减模型在短序列/长序列用户上的性能差异，计算提升百分比",
+          "output": "性能对比报告 (包含提升百分比验证)",
+          "dependencies": [
+            "基线模型性能数据",
+            "step_4"
+          ]
+        }
+      ],
+      "total_steps": 5,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "模型预测结果文件 (user_pred_results.csv)",
+    "基线模型性能数据 (无时间衰减)",
+    "时间衰减模型性能数据"
+  ],
+  "estimated_total_steps": 14
+}

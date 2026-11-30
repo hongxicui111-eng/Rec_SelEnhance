@@ -1,0 +1,89 @@
+{
+  "strategies": [
+    {
+      "data_name": "基线模型完整用户级预测日志",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载基线模型架构",
+          "description": "根据模型信息中的架构参数 (item_size=12103, hidden_size=64, num_hidden_layers=2 等) 实例化 SASRec 模型",
+          "output": "初始化的 SASRec 模型实例",
+          "dependencies": [
+            "_model_info",
+            "models.py 源码",
+            "modules.py 源码"
+          ]
+        },
+        {
+          "step_name": "加载模型权重",
+          "description": "从 checkpoint 路径加载预训练权重到模型，确保 tensor 形状匹配 (如 item_embeddings.weight: [12103, 64])",
+          "output": "加载权重后的完整模型",
+          "dependencies": [
+            "step_1",
+            "checkpoint 文件路径"
+          ]
+        },
+        {
+          "step_name": "准备测试数据",
+          "description": "从 Sports_and_Outdoors_test.txt 加载测试数据，解析用户序列和 target 物品",
+          "output": "测试数据批次 (user_id, history_ids, target_id)",
+          "dependencies": [
+            "data_dir 路径",
+            "测试数据文件"
+          ]
+        },
+        {
+          "step_name": "运行推理并注册 hook",
+          "description": "在模型 forward 过程中注册 hook 捕获每用户的预测输出 (predictions_ids, scores)，batch_size=1024",
+          "output": "原始预测 logits 和 ranking 结果",
+          "dependencies": [
+            "step_2",
+            "step_3",
+            "gpu_id=5"
+          ]
+        },
+        {
+          "step_name": "提取用户级预测日志",
+          "description": "将推理输出转换为结构化日志，包含 user_id, history_ids, target_id, predictions_ids, predictions_text, target_rank",
+          "output": "用户级预测日志列表 (约 19235 项)",
+          "dependencies": [
+            "step_4",
+            "item_text_map"
+          ]
+        },
+        {
+          "step_name": "数据验证与存储",
+          "description": "验证日志完整性 (用户数匹配)，序列化到指定格式供后续分析使用",
+          "output": "完整的基线模型预测日志文件",
+          "dependencies": [
+            "step_5"
+          ]
+        },
+        {
+          "step_name": "与时间衰减模型日志对齐",
+          "description": "确保基线日志与已有的时间衰减模型预测日志 (19235 users) 用户 ID 和格式一致，便于对比分析",
+          "output": "可对齐的基线预测日志",
+          "dependencies": [
+            "step_6",
+            "时间衰减模型预测日志文件"
+          ]
+        },
+        {
+          "step_name": "用户序列长度分类",
+          "description": "根据 history_ids 长度将用户分为短序列和长序列两组，为假设验证做准备",
+          "output": "分类后的用户预测日志 (短序列/长序列)",
+          "dependencies": [
+            "step_7"
+          ]
+        }
+      ],
+      "total_steps": 8,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "基线模型完整用户级预测日志"
+  ],
+  "estimated_total_steps": 8
+}

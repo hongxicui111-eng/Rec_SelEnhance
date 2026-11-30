@@ -1,0 +1,114 @@
+{
+  "strategies": [
+    {
+      "data_name": "模型推理函数",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载模型源码",
+          "description": "从已知路径读取 models.py 和 modules.py 源码文件",
+          "output": "模型类定义代码 (SASRec, SRModel, 模块函数)",
+          "dependencies": []
+        },
+        {
+          "step_name": "解析架构参数",
+          "description": "从 _model_info 提取关键架构参数 (item_size, hidden_size, num_hidden_layers 等)",
+          "output": "模型初始化参数字典",
+          "dependencies": [
+            "_model_info"
+          ]
+        },
+        {
+          "step_name": "实例化模型",
+          "description": "使用 SASRec 类创建模型实例，确保参数与 checkpoint 完全匹配",
+          "output": "未加载权重的模型实例",
+          "dependencies": [
+            "模型源码",
+            "架构参数"
+          ]
+        },
+        {
+          "step_name": "加载权重",
+          "description": "将已加载的 state_dict 载入模型 (state_dict_loaded 已为 True)",
+          "output": "完整加载的模型",
+          "dependencies": [
+            "实例化模型",
+            "模型权重 state_dict"
+          ]
+        },
+        {
+          "step_name": "封装推理接口",
+          "description": "创建推理函数，输入用户历史序列，输出预测物品 ID 列表",
+          "output": "可调用推理函数",
+          "dependencies": [
+            "加载权重"
+          ]
+        },
+        {
+          "step_name": "注册 Hook (可选)",
+          "description": "如需修改 Dropout 或添加 LayerScale，需在对应层注册 hook 或修改模型结构",
+          "output": "可修改的模型推理函数",
+          "dependencies": [
+            "封装推理接口"
+          ]
+        }
+      ],
+      "total_steps": 6,
+      "priority": "高"
+    },
+    {
+      "data_name": "用户级 Recall@10 得分",
+      "data_type": "computed",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "加载测试数据",
+          "description": "从 Sports_and_Outdoors_test.txt 读取测试序列数据",
+          "output": "测试用户序列列表 (user_id, history_ids, target_id)",
+          "dependencies": []
+        },
+        {
+          "step_name": "识别短序列用户",
+          "description": "过滤 history_ids 长度<5 的用户 (当前 short_seq_user_ids 显示 0 项，需重新计算)",
+          "output": "短序列用户 ID 列表及对应测试样本",
+          "dependencies": [
+            "加载测试数据"
+          ]
+        },
+        {
+          "step_name": "运行模型推理",
+          "description": "对每个短序列用户运行推理函数，获取 top-10 预测物品 ID",
+          "output": "用户 ID 到预测列表的映射",
+          "dependencies": [
+            "模型推理函数",
+            "识别短序列用户"
+          ]
+        },
+        {
+          "step_name": "计算 Recall@10",
+          "description": "对每个用户检查 target_id 是否在 top-10 预测中，Recall@10 = 1 (命中) 或 0 (未命中)",
+          "output": "用户级 Recall@10 得分字典 {user_id: 0/1}",
+          "dependencies": [
+            "运行模型推理"
+          ]
+        },
+        {
+          "step_name": "聚合短序列指标",
+          "description": "计算短序列用户群体的平均 Recall@10，用于与原假设对比",
+          "output": "短序列用户 Recall@10 平均值",
+          "dependencies": [
+            "计算 Recall@10"
+          ]
+        }
+      ],
+      "total_steps": 5,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "模型推理函数",
+    "用户级 Recall@10 得分"
+  ],
+  "estimated_total_steps": 11
+}

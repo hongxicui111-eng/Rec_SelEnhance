@@ -1,0 +1,6 @@
+{
+  "success": false,
+  "recall_scores": [],
+  "average_recall": 0.0,
+  "error": "'Args' object has no attribute 'initializer_range'"
+}

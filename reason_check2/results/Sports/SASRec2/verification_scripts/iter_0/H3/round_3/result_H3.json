@@ -1,0 +1,9 @@
+{
+  "hypothesis_id": "H3",
+  "statistics": {
+    "success": false,
+    "error_message": "unsupported format string passed to NoneType.__format__"
+  },
+  "interpretation": "验证失败:unsupported format string passed to NoneType.__format__",
+  "raw_data_sample": []
+}

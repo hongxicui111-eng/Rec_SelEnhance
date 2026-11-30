@@ -1,0 +1,106 @@
+{
+  "strategies": [
+    {
+      "data_name": "Model Predictions File for Full Test Set",
+      "data_type": "model_internal",
+      "difficulty": "complex",
+      "acquisition_steps": [
+        {
+          "step_name": "Load Model Architecture",
+          "description": "Import and instantiate SASRec model with exact architecture parameters from checkpoint (item_size=12103, hidden_size=64, num_hidden_layers=2, etc.)",
+          "output": "Initialized model structure ready for state_dict loading",
+          "dependencies": [
+            "models.py",
+            "modules.py",
+            "architecture parameters"
+          ]
+        },
+        {
+          "step_name": "Load Checkpoint Weights",
+          "description": "Load the checkpoint file at /home/cuihongxi/Rec_SelEnhance/reason_check2/Recmodel4/output/SASRec-Sports_and_Outdoors-01780494018.0274806.pt and match state_dict to model",
+          "output": "Fully loaded model with trained weights",
+          "dependencies": [
+            "Step 1: Load Model Architecture",
+            "checkpoint file"
+          ]
+        },
+        {
+          "step_name": "Load Test Data Sequences",
+          "description": "Parse Sports_and_Outdoors_test.txt to extract user history sequences and target items in model input format",
+          "output": "Test sequences ready for inference (user_id, history_ids, target_id)",
+          "dependencies": [
+            "test data file"
+          ]
+        },
+        {
+          "step_name": "Run Batch Inference",
+          "description": "Feed test sequences through model forward pass, extract logits for all items (item_size=12103), apply softmax or ranking to get top-N predictions",
+          "output": "Prediction scores or ranked item IDs for each test user",
+          "dependencies": [
+            "Step 2: Load Checkpoint Weights",
+            "Step 3: Load Test Data Sequences"
+          ]
+        },
+        {
+          "step_name": "Extract and Save Predictions",
+          "description": "For each user, extract top-20 predicted item IDs (matching predictions_ids format in wrong_text_cases), store in structured format",
+          "output": "Complete predictions file mapping user_id → predicted_item_ids",
+          "dependencies": [
+            "Step 4: Run Batch Inference"
+          ]
+        }
+      ],
+      "total_steps": 5,
+      "priority": "高"
+    },
+    {
+      "data_name": "Valid Item ID to Category Mapping Variable",
+      "data_type": "file_data",
+      "difficulty": "medium",
+      "acquisition_steps": [
+        {
+          "step_name": "inspect_meta_data_files",
+          "description": "Read id_meta_data.json and source_snapshots/iter_000/_snapshot_meta.json to understand item ID structure and category information available",
+          "output": "Understanding of metadata file structure and available category fields",
+          "dependencies": [
+            "id_meta_data.json",
+            "_snapshot_meta.json"
+          ]
+        },
+        {
+          "step_name": "Extract Test Set Item IDs",
+          "description": "Parse Sports_and_Outdoors_test.txt to collect all unique item IDs that appear in test sequences (both history and target items)",
+          "output": "Set of item IDs needed for category mapping",
+          "dependencies": [
+            "test data file"
+          ]
+        },
+        {
+          "step_name": "Build ID-to-Category Mapping",
+          "description": "Cross-reference test item IDs with metadata files to extract Level-3 Category (third level in categories string like 'Sports & Outdoors > Outdoor Gear > Camping & Hiking')",
+          "output": "Dictionary mapping item_id → Level-3 Category",
+          "dependencies": [
+            "Step 1: inspect_meta_data_files",
+            "Step 2: Extract Test Set Item IDs"
+          ]
+        },
+        {
+          "step_name": "Validate Mapping Coverage",
+          "description": "Check that all item IDs from test set and wrong_text_cases have valid category mappings, handle missing cases",
+          "output": "Complete and validated item_id_to_category mapping variable",
+          "dependencies": [
+            "Step 3: Build ID-to-Category Mapping",
+            "wrong_text_cases"
+          ]
+        }
+      ],
+      "total_steps": 4,
+      "priority": "高"
+    }
+  ],
+  "execution_order": [
+    "Valid Item ID to Category Mapping Variable",
+    "Model Predictions File for Full Test Set"
+  ],
+  "estimated_total_steps": 9
+}

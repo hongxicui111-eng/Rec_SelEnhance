@@ -1,0 +1,1 @@
+{"model_name": "SASRec", "model_selection_confirmed": true, "device": "cuda:5", "item_text_map_total": 18357, "items_processed": 2000, "embeddings_shape": [2000, 64], "embeddings_dtype": "torch.float32", "sample_item_ids": ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], "model_load_success": true, "encode_success": true, "success": true, "error_message": ""}

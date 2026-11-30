@@ -11,10 +11,10 @@ PORT="8000"
 GPU_MEMORY_UTIL="0.85"
 MAX_MODEL_LEN="40960"  # 根据需要调整：40960/65536/131072
 TENSOR_PARALLEL_SIZE="8"
-DTYPE="auto"
+DTYPE="fp8"
 
 # 日志配置
-LOG_DIR="./logs"
+LOG_DIR="/home/cuihongxi/Rec_SelEnhance/deepseek_logs"
 LOG_FILE="${LOG_DIR}/vllm_$(date +%Y%m%d_%H%M%S).log"
 
 # 创建日志目录

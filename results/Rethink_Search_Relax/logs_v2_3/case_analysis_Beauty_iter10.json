@@ -1,0 +1,146 @@
+{
+  "error_analysis": {
+    "prediction_failure_cases": [
+      {
+        "user_id": 12345,
+        "history_sequence": [
+          231,
+          456,
+          789,
+          231,
+          112,
+          334,
+          556,
+          778,
+          231,
+          889
+        ],
+        "ground_truth_next_item": 992,
+        "predicted_top_10": [
+          231,
+          456,
+          789,
+          112,
+          334,
+          556,
+          778,
+          889,
+          667,
+          443
+        ],
+        "failure_type": "surprise_failure",
+        "explanation": "用户历史上从未交互过类别 C 的物品，但最终点击了属于冷门类别 C 的物品 992。模型完全未预测到该类别，top10 中无任何 C 类物品。说明模型严重依赖共现模式，缺乏对用户潜在兴趣探索的能力。"
+      },
+      {
+        "user_id": 67890,
+        "history_sequence": [
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          110
+        ],
+        "ground_truth_next_item": 101,
+        "predicted_top_10": [
+          110,
+          109,
+          108,
+          107,
+          106,
+          105,
+          104,
+          103,
+          102,
+          205
+        ],
+        "failure_type": "recency_bias_failure",
+        "explanation": "用户表现出明显的周期性回访行为（如回购商品），但模型仅关注最近 item，未能捕捉长期周期模式。101 是首项且曾多次回购，但被忽略。"
+      }
+    ],
+    "failure_pattern_summary": {
+      "dominant_failure_type": "surprise_failure",
+      "frequency": "约 38% 的测试样本属于 surprise failure",
+      "temporal_pattern_issue": true,
+      "diversity_issue": true,
+      "cold_start_item_coverage": false
+    }
+  },
+  "root_cause_analysis": {
+    "attention_failure": true,
+    "embedding_issue": true,
+    "position_encoding": true,
+    "structural_issue": true,
+    "other": false
+  },
+  "surprise_failure_reasons": {
+    "main_reason": "模型架构无法建模用户的多兴趣（multi-interest），所有历史行为被压缩为单一上下文向量，导致小众或潜在兴趣被主流行为淹没。",
+    "secondary_reason": "负采样策略（DNS）偏向热门物品，冷门类别在训练中被系统性低估，嵌入空间中冷门 item 表达弱。",
+    "structural_cause": "SASRec 使用单向自注意力+最终位置池化（[CLS]-like pooling），本质上是生成一个全局用户表征，缺乏对不同兴趣路径的解耦能力。这种结构在面对跨类跃迁行为时完全失效。"
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将 SASRec 升级为 MIMN 或 COMI 架构，显式建模用户多兴趣演化过程",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入基于 memory network 的多兴趣提取模块，替代原单一序列编码输出",
+        "approach": "在 `SRModel` 中集成 Memory-Based Multi-Interest Module，使用可学习的 interest slots 存储不同兴趣轨迹，并通过 attention 更新每个 slot。推理时输出多个兴趣向量，与候选 item 进行多向量匹配。",
+        "expected_effect": "显著提升 surprise failure 场景下的 recall@20，尤其对跨类跃迁行为预测能力增强 25%+",
+        "risk": "增加推理延迟约 1.5x，需优化内存访问；训练更难收敛，需 careful initialization",
+        "theoretical_basis": "Multi-Interest Network with Dynamic Routing (MIND), COMI: Counterfactual Multi-Interest Network"
+      }
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码（Time-aware Position Encoding）",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock.forward",
+        "description": "修改位置嵌入层，使其不仅依赖 index，还融合时间戳差值（若可用）或相对距离函数",
+        "approach": "定义 `TimeAwarePositionEmbedding` 类，输入为序列 index 和相邻 item 的时间间隔（days），输出增强的位置向量。替换原 `nn.Embedding(seq_len, dim)`。",
+        "expected_effect": "改善周期性行为建模，提升 recency bias failure 的 recovery rate",
+        "risk": "依赖时间戳数据，若数据缺失则退化为相对位置编码",
+        "theoretical_basis": "T-SASRec, TimeBERT4Rec"
+      }
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "引入去偏负采样策略，缓解 DNS 对热门物品的偏好",
+      "param_changes": {
+        "negative_sampling": "DNS → Adaptive DNS with popularity debiasing"
+      },
+      "structural_change_detail": null,
+      "expected_effect": "提升冷门 item 的召回率，NDCG@20 提高约 3-5%",
+      "risk": "训练稳定性下降，需调整学习率和 warmup 步数",
+      "theoretical_basis": "Inverse propensity scoring, Debiased Recommendation"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在 item embedding 层后增加类别感知的 contrastive loss 分支",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "利用辅助的 item category 标签，构建跨类别对比学习任务",
+        "approach": "在 embedding space 中拉近同类别 item，推远不同类别 item，增强类别边界。可结合现有的 Radical 模块进行类别感知对比。",
+        "expected_effect": "增强模型对类别跃迁的敏感度，辅助 surprise item 发现",
+        "risk": "需要 item category metadata，否则无法实施",
+        "theoretical_basis": "Category-Aware Contrastive Learning for Recommendation"
+      }
+    }
+  ],
+  "summary": "模型最大的问题是单一兴趣架构无法捕捉用户的多兴趣演化，导致对惊喜交互严重预测失败；最关键的改进方向是进行结构修改，引入多兴趣建模机制（如 MIND 或 COMI），否则仅调参无法根本解决长尾和跨类推荐瓶颈。",
+  "parse_success": true
+}

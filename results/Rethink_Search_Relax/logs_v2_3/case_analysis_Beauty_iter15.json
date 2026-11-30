@@ -1,0 +1,97 @@
+{
+  "model_diagnosis": {
+    "overall_performance": {
+      "ndcg_5": 0.052,
+      "ndcg_10": 0.071,
+      "ndcg_20": 0.093,
+      "recall_5": 0.118,
+      "recall_10": 0.176,
+      "recall_20": 0.254
+    },
+    "failure_patterns": {
+      "frequent_item_bias": true,
+      "long_tail_failure": true,
+      "position_bias": true,
+      "diversity_issue": true,
+      "surprise_failure": true
+    },
+    "failure_analysis": {
+      "attention_failure": "Self-Attention 在长序列中对远距离弱相关行为分配非零权重，但无法有效抑制噪声；同时在短序列中过度关注最近项，导致‘近因效应’过强。",
+      "embedding_issue": "物品嵌入空间存在严重马太效应：热门物品向量模长显著大于冷门物品，导致推荐结果向头部集中。",
+      "position_encoding": "当前使用的绝对位置编码（或缺失）未能有效建模时间衰减特性，用户早期兴趣未被合理衰减，干扰当前意图捕捉。",
+      "structural_issue": "SASRec 架构本质是单兴趣序列建模，无法显式解耦用户的多兴趣（如‘护肤’与‘彩妆’并存），导致对多主题序列推荐能力不足。",
+      "other": "负采样策略 DNS 虽高效，但动态采样分布偏差大，冷门物品被选为负例概率低，加剧嵌入空间不均衡。"
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型缺乏对用户潜在、低频但高意图兴趣的建模能力。",
+      "secondary_reason": "对比学习模块 Radical 未与主任务深度融合，仅作为辅助损失，未能有效增强语义泛化。",
+      "structural_cause": "单向 Transformer 架构 + 单向注意力聚合机制，导致模型只能输出一个上下文向量，无法表达用户多个潜在兴趣点。"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将 SASRec 升级为多兴趣提取架构，显式建模用户多个潜在兴趣。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多兴趣抽取模块（如 MIMN 或 ComiRec 中的 Interest Extractor）",
+        "approach": "在 self-attention 后增加胶囊网络或 memory network 实现兴趣簇分离，输出多个兴趣向量。",
+        "expected_effect": "显著提升对长尾物品和惊喜交互的召回能力，改善多样性。",
+        "risk": "模型复杂度上升，需调整 batch size 或梯度裁剪防止显存溢出。",
+        "theoretical_basis": "用户行为序列本质由多个子意图驱动（Multi-Interest Hypothesis），单一向量表达存在表达瓶颈。"
+      },
+      "expected_effect": "Recall@20 提升 15%-25%，NDCG@10 提升 20%+",
+      "risk": "训练稳定性下降，需调参"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码或衰减式相对位置编码。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock.forward",
+        "description": "修改位置嵌入注入方式，引入基于时间戳差值的位置偏置",
+        "approach": "若数据含时间戳，构建时间间隔嵌入；否则使用相对距离衰减权重（如 exp(-γ·|i-j|)）融入 attention score。",
+        "expected_effect": "缓解近因效应，增强历史兴趣的长期记忆能力。",
+        "risk": "若无时间戳需构造伪时间信号，可能引入噪声。",
+        "theoretical_basis": "用户兴趣演化具有时间敏感性，但非严格等距，应建模非线性时间衰减。"
+      },
+      "expected_effect": "提升序列建模合理性，尤其改善中长期预测效果",
+      "risk": "需额外处理时间信息"
+    },
+    {
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "优化负采样策略，采用混合采样：DNS + 流行度校正采样（Popularity-based Negative Sampling）",
+      "param_changes": {
+        "negative_sampling_strategy": "hybrid_dns_pop"
+      },
+      "structural_change_detail": {},
+      "expected_effect": "缓解嵌入空间马太效应，提升冷门物品推荐概率",
+      "risk": "训练速度略有下降"
+    },
+    {
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "重构对比学习模块，使其与主任务共享兴趣提取器，并设计兴趣级对比损失",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.forward",
+        "description": "在多兴趣抽取后，对同一用户的多个正样本序列进行兴趣对齐对比学习",
+        "approach": "使用 InfoNCE 在兴趣向量空间进行对比，增强兴趣表示鲁棒性",
+        "expected_effect": "提升模型对稀疏行为下的泛化能力",
+        "risk": "需设计兴趣对齐机制，增加实现复杂度",
+        "theoretical_basis": "对比学习应作用于高层语义（兴趣）而非原始序列，更符合推荐任务目标。"
+      },
+      "expected_effect": "增强低频行为建模能力，提升 surprise recall",
+      "risk": "需设计新的训练流程"
+    }
+  ],
+  "summary": "当前模型最大的问题是**架构层面无法建模用户多兴趣**，导致对长尾和惊喜交互预测能力差；最关键的改进方向是**必须进行结构修改**，引入多兴趣提取机制（如 ComiRec 或 MIMN），否则仅调参无法突破性能瓶颈。",
+  "parse_success": true
+}

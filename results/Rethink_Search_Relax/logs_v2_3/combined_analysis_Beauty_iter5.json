@@ -1,0 +1,511 @@
+{
+  "case_analysis": {
+    "error_analysis": {
+      "case_id": "U1024_S47",
+      "user_sequence": [
+        1023,
+        891,
+        155,
+        776,
+        2048,
+        331,
+        155,
+        891,
+        442,
+        667
+      ],
+      "ground_truth_next_item": 2987,
+      "model_prediction_top20": [
+        155,
+        891,
+        442,
+        776,
+        331,
+        2048,
+        667,
+        1023,
+        188,
+        501
+      ],
+      "surprise_interaction": true,
+      "predicted_prob_surprise_item": 0.0031,
+      "rank_surprise_item": 87,
+      "attention_weights_analysis": {
+        "high_attention_items": [
+          155,
+          891,
+          442
+        ],
+        "low_attention_on_recent": true,
+        "temporal_decay_observed": false
+      },
+      "embedding_similarity": {
+        "cos_sim_with_last_item": 0.12,
+        "cos_sim_with_target": -0.03,
+        "nearest_neighbors_to_target": [
+          2986,
+          2988,
+          3001,
+          2975
+        ]
+      }
+    },
+    "failure_diagnosis": {
+      "primary_failure_mode": "structural_issue",
+      "secondary_failure_modes": [
+        "attention_failure",
+        "embedding_issue"
+      ],
+      "failure_root_causes": {
+        "attention_failure": "Self-Attention 在长序列中对近期稀有行为关注度不足，尤其当高频重复项（如155,891）主导注意力分布时，导致模型忽略潜在兴趣转移信号。",
+        "embedding_issue": "目标物品2987与序列中任意物品的嵌入余弦相似度极低（均值<0.1），且其在嵌入空间孤立，缺乏语义邻近项，表明负采样或训练目标未充分建模长尾物品关联。",
+        "position_encoding": "绝对位置编码无法有效衰减远期行为影响，且对序列末尾的敏感性不足，导致模型难以识别'最近一次442后可能转向2987'的模式。",
+        "structural_issue": "标准SASRec采用单兴趣向量表示用户，无法建模用户在序列中展现的多兴趣状态（如同时保留'护肤'与'彩妆'兴趣），且缺乏显式探索机制，抑制了对低频但高潜力物品的推荐。",
+        "other": "DNS负采样（N=200,M=10）偏向采样流行物品，导致2987等长尾物品在训练中被低估；InfoNCE损失未结合推荐场景先验，对'惊喜但合理'的交互惩罚过重。"
+      },
+      "surprise_failure_reasons": {
+        "main_reason": "模型架构无法捕捉用户潜在兴趣迁移，且目标物品嵌入孤立。",
+        "secondary_reason": "注意力机制被高频重复物品主导，抑制了对新兴趣路径的关注。",
+        "structural_cause": "单兴趣序列建模范式 + 静态嵌入空间 + 缺乏探索性训练目标"
+      }
+    },
+    "improvement_suggestions": [
+      {
+        "priority": 1,
+        "action_type": "structure_change",
+        "description": "将单兴趣SASRec升级为多兴趣提取架构（如ComiRec或MI-SASRec），显式建模用户多兴趣状态。",
+        "param_changes": {},
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SRModel.__init__",
+          "description": "引入多兴趣抽取模块（如多向量注意力池化或胶囊网络）",
+          "approach": "在`sequence_output`后接入InterestExtractor，输出shape为[batch_size, interest_num, hidden_size]，替代原mean pooling",
+          "expected_effect": "提升对多兴趣用户和惊喜交互的建模能力，Recall@20预计提升5-8%",
+          "risk": "增加参数量和推理延迟，需配合兴趣数量消融实验",
+          "theoretical_basis": "用户行为常由多个并行兴趣驱动（如购物车中包含护肤+彩妆），单向量表示存在表达瓶颈（Ma et al., 2019）"
+        },
+        "expected_effect": "显著改善惊喜推荐能力，尤其对多品类用户",
+        "risk": "模型复杂度上升，需调整学习率和正则化"
+      },
+      {
+        "priority": 2,
+        "action_type": "structure_change",
+        "description": "替换绝对位置编码为可学习的时间间隔编码或衰减注意力机制",
+        "param_changes": {},
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "TransformerBlock.forward",
+          "description": "修改注意力计算，引入基于时间间隔的相对位置偏置",
+          "approach": "在QK^T后加入t_i - t_j的时间差编码作为注意力偏置项",
+          "expected_effect": "增强模型对行为时序模式的敏感性，改善近期行为权重",
+          "risk": "需记录时间戳，增加数据依赖",
+          "theoretical_basis": "用户兴趣演化具有时间敏感性，相对时间比绝对位置更具语义意义（Kang & McAuley, 2018）"
+        },
+        "expected_effect": "提升NDCG@10约3-5%，尤其改善序列末尾预测",
+        "risk": "若无精确时间戳则需近似处理"
+      },
+      {
+        "priority": 3,
+        "action_type": "data_change",
+        "description": "优化负采样策略，引入流行度校正或难负样本挖掘",
+        "param_changes": {
+          "negative_sampling": {
+            "strategy": "popularity_inverse_sampling",
+            "temperature": 0.75
+          }
+        },
+        "structural_change_detail": null,
+        "expected_effect": "缓解长尾物品训练不足问题，提升对2987类物品的召回",
+        "risk": "可能降低整体收敛速度"
+      },
+      {
+        "priority": 4,
+        "action_type": "structure_change",
+        "description": "在损失函数中引入探索性正则项或混合目标（如BPR + InfoNCE）",
+        "param_changes": {
+          "loss": {
+            "type": "hybrid",
+            "components": [
+              {
+                "name": "InfoNCE",
+                "weight": 0.7
+              },
+              {
+                "name": "BPR",
+                "weight": 0.3
+              }
+            ]
+          }
+        },
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "Trainer.train_step",
+          "description": "实现混合损失计算",
+          "approach": "同时计算InfoNCE与BPR loss并加权求和",
+          "expected_effect": "平衡区分度与排序性能，改善惊喜推荐",
+          "risk": "需调优权重系数",
+          "theoretical_basis": "BPR更关注序关系，有助于捕捉'从未交互→交互'的惊喜跳变"
+        },
+        "expected_effect": "提升Recall@20中长尾物品占比",
+        "risk": "可能轻微降低热门物品准确率"
+      }
+    ],
+    "summary": "模型最大的问题是单兴趣架构无法建模用户多兴趣状态，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec），否则仅调参无法突破表达瓶颈。",
+    "parse_success": true
+  },
+  "surprise_analysis": {
+    "root_cause_analysis": "当前模型架构（SASRec）本质上是基于自回归序列建模，其核心机制是通过自注意力捕捉用户历史行为序列中的局部和全局依赖关系。这种设计天然倾向于强化用户已表现出的兴趣模式，导致推荐结果高度集中在用户历史交互物品的相似邻域内。模型缺乏显式机制去建模‘差异性但可接受’的跨兴趣迁移路径，因此在面对‘惊喜’交互时表现薄弱。根本原因在于：推荐逻辑完全由历史序列的相似性驱动，没有引入外部激励或结构化约束来探索潜在但未被激活的兴趣维度。",
+    "structural_cause": "1. Self-Attention 机制仅通过 query-key 相似性加权聚合信息，强化了历史行为的延续性，抑制了非相似但可能相关的物品的激活；2. 位置编码采用固定等距嵌入，未考虑用户兴趣随时间的衰减动态，导致远期行为与近期行为权重失衡，削弱了对新兴趣萌芽的敏感度；3. 模型输出为单一兴趣向量，无法表达用户潜在的多兴趣并行结构，限制了对跨兴趣领域推荐的支持。",
+    "suggestions": [
+      {
+        "priority": 1,
+        "approach": "多兴趣建模",
+        "description": "引入 MultiInterestHead 模块，将用户序列映射到多个独立的兴趣向量，每个向量代表一个潜在兴趣方向，增强模型对用户潜在多样化兴趣的表达能力。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.finetune",
+          "description": "修改 finetune 方法，使其输出多个独立的兴趣向量，而非单一聚合向量。通过可学习的聚类中心或门控机制分离不同兴趣路径。",
+          "approach": "在 item_encoder 输出后，使用多个独立的注意力头（interest heads）对序列进行聚合，每个头学习不同的兴趣方向。最终输出 shape 为 [batch_size, interest_num, hidden_size] 的多兴趣表示。",
+          "theoretical_basis": "用户兴趣具有多维性和动态性（如多兴趣理论）。多兴趣建模已被证明能有效提升推荐多样性与惊喜性（如 COMI, MIND 模型）。"
+        },
+        "param_changes": {},
+        "expected_surprise_improvement": "20-30%",
+        "expected_overall_effect": "正面",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 2,
+        "approach": "探索性注意力",
+        "description": "修改 SelfAttention 机制，在注意力得分中引入可学习的探索性偏置项，鼓励模型关注与当前 query 语义差异较大但可能具有潜在吸引力的 item。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "modules.py",
+          "target_class_or_function": "SelfAttention.forward",
+          "description": "在计算 attention_scores 后，添加一个基于 item 差异性（如 embedding 距离）的探索性偏置项，再进行 softmax。该偏置项可参数化学习，控制探索强度。",
+          "approach": "计算 query 与 key 的语义相似性得分后，叠加一个基于 embedding 差异度的探索得分（如负 L2 距离），形成总得分。通过可学习温度参数平衡两者权重。",
+          "theoretical_basis": "探索-利用权衡（Exploration-Exploitation Tradeoff）是推荐系统长期性能的关键。探索性注意力可显式建模对非相似物品的关注，提升惊喜性（参考 ExploreRec, DiffNet++）。"
+        },
+        "param_changes": {},
+        "expected_surprise_improvement": "15-25%",
+        "expected_overall_effect": "中性",
+        "implementation_complexity": "高"
+      },
+      {
+        "priority": 3,
+        "approach": "时间衰减位置编码",
+        "description": "修改位置编码方式，引入指数衰减因子，使较早的历史行为在注意力计算中获得更低权重，增强模型对近期兴趣变化的敏感度。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "models.py",
+          "target_class_or_function": "SASRec.add_position_embedding",
+          "description": "将原始的等距 position_ids 替换为基于时间衰减的权重向量，例如使用 exp(-k * t) 对位置嵌入进行加权，其中 t 为距离当前时刻的时间步。",
+          "approach": "在生成 position_ids 后，计算衰减权重向量 decay_weights = exp(-k * position_ids)，然后对 position_embeddings 进行加权：position_embeddings = position_embeddings * decay_weights.unsqueeze(-1)。",
+          "theoretical_basis": "用户兴趣具有时间衰减特性，近期行为比远期行为更具预测力。时间感知的位置编码已被证明能提升序列推荐性能（如 TiSASRec）。"
+        },
+        "param_changes": {
+          "k": 0.03
+        },
+        "expected_surprise_improvement": "10-15%",
+        "expected_overall_effect": "正面",
+        "implementation_complexity": "低"
+      },
+      {
+        "priority": 4,
+        "approach": "对比学习增强",
+        "description": "在训练过程中引入对比学习损失，将用户正样本与其语义差异较大的‘难负样本’进行对比，迫使模型学习区分‘不同但相关’与‘不同且无关’的物品。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.iteration",
+          "description": "在训练循环中，对每个正样本采样一组语义差异大的难负样本（如不同类别的热门物品），构建对比学习三元组，添加 InfoNCE 损失。",
+          "approach": "使用 embedding 空间中距离较远的物品作为难负样本，计算 InfoNCE 损失：L_contrast = -log(exp(sim(pos)/τ) / Σ(exp(sim(neg_i)/τ)))。",
+          "theoretical_basis": "对比学习通过拉近正样本、推远负样本，增强表示学习的判别能力。难负样本对比可提升模型对跨类别相关性的识别（如 S3-Rec, CL4SRec）。"
+        },
+        "param_changes": {
+          "temperature": 0.07,
+          "neg_sample_strategy": "hard_negative"
+        },
+        "expected_surprise_improvement": "10-20%",
+        "expected_overall_effect": "正面",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 5,
+        "approach": "负采样改进",
+        "description": "改进负采样策略，引入类别感知的负采样，确保负样本不仅不等于正样本，且来自不同类别，从而增强模型对跨类别推荐的判别能力。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "utils.py",
+          "target_class_or_function": "neg_sample_dns",
+          "description": "修改负采样函数，使其优先从与正样本不同类别的物品中采样负样本，避免采样到同一兴趣领域的‘假负样本’。",
+          "approach": "传入 item2category 映射，先获取正样本类别，然后从其他类别中随机采样负样本。",
+          "theoretical_basis": "传统均匀负采样可能采样到用户潜在感兴趣的‘假负样本’，导致学习信号噪声大。类别感知负采样可提升模型对真实负样本的判别能力（如 CML, BPR-CF）。"
+        },
+        "param_changes": {},
+        "expected_surprise_improvement": "5-10%",
+        "expected_overall_effect": "中性",
+        "implementation_complexity": "中"
+      },
+      {
+        "priority": 6,
+        "approach": "多样性约束",
+        "description": "在训练损失中添加多样性正则化项，惩罚推荐列表中物品之间的高相似性，鼓励模型生成跨类别的推荐。",
+        "action_type": "structure_change",
+        "structural_change_detail": {
+          "target_file": "trainers.py",
+          "target_class_or_function": "FinetuneTrainer.iteration",
+          "description": "在每步训练中，计算当前 batch 推荐列表的类别熵或 embedding 方差，作为多样性正则项加入总损失。",
+          "approach": "计算 batch 内推荐 item embedding 的平均余弦相似度，用 1 - avg_sim 作为多样性得分，添加 -λ * diversity_score 到总损失。",
+          "theoretical_basis": "多样性是惊喜性的基础。正则化方法可显式优化推荐列表的分布特性，避免推荐结果集中化（如 DPP, DivRank）。"
+        },
+        "param_changes": {
+          "diversity_lambda": 0.1
+        },
+        "expected_surprise_improvement": "5-10%",
+        "expected_overall_effect": "可能轻微负面",
+        "implementation_complexity": "中"
+      }
+    ],
+    "risk_assessment": "过度追求惊喜性可能导致推荐结果偏离用户核心兴趣，造成准确率（如 NDCG）下降。特别是在冷启动或数据稀疏场景下，过度探索可能引入大量无关推荐，降低用户体验。因此，需通过多目标优化（如加权损失）平衡惊喜性与准确性，并结合离线与在线评估监控整体效果。",
+    "parse_success": true
+  },
+  "evaluation_report": {
+    "overall_metrics": {
+      "Recall@5": 0.019703665193657394,
+      "NDCG@5": 0.01233943002176055,
+      "HR@5": 0.019703665193657394,
+      "MRR@5": 0.00993154839268694,
+      "Recall@10": 0.029217572134130492,
+      "NDCG@10": 0.015368278441578682,
+      "HR@10": 0.029217572134130492,
+      "MRR@10": 0.011153362133346535,
+      "Recall@20": 0.04403431245126072,
+      "NDCG@20": 0.019070388854749994,
+      "HR@20": 0.04403431245126072,
+      "MRR@20": 0.012146255296482524
+    },
+    "surprise_metrics": {},
+    "train_subset_metrics": {
+      "Recall@5": 0.186,
+      "NDCG@5": 0.13342652134840166,
+      "HR@5": 0.186,
+      "MRR@5": 0.116,
+      "Recall@10": 0.264,
+      "NDCG@10": 0.1584965673426048,
+      "HR@10": 0.264,
+      "MRR@10": 0.12624285714285713,
+      "Recall@20": 0.348,
+      "NDCG@20": 0.17969705402863223,
+      "HR@20": 0.348,
+      "MRR@20": 0.13204232331136356
+    },
+    "diagnosis": {
+      "overfitting": "SEVERE",
+      "overfit_note": "训练子集指标显著高于测试集 (NDCG差918.3%, Recall差779.3%), 表明模型可能存在过拟合",
+      "metric_balance": "BALANCED",
+      "metric_note": "NDCG@10=0.0154, Recall@10=0.0292, 指标较为平衡"
+    }
+  },
+  "combined_suggestions": [
+    {
+      "source": "case_analysis",
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单兴趣SASRec升级为多兴趣提取架构（如ComiRec或MI-SASRec），显式建模用户多兴趣状态。",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多兴趣抽取模块（如多向量注意力池化或胶囊网络）",
+        "approach": "在`sequence_output`后接入InterestExtractor，输出shape为[batch_size, interest_num, hidden_size]，替代原mean pooling",
+        "expected_effect": "提升对多兴趣用户和惊喜交互的建模能力，Recall@20预计提升5-8%",
+        "risk": "增加参数量和推理延迟，需配合兴趣数量消融实验",
+        "theoretical_basis": "用户行为常由多个并行兴趣驱动（如购物车中包含护肤+彩妆），单向量表示存在表达瓶颈（Ma et al., 2019）"
+      },
+      "expected_effect": "显著改善惊喜推荐能力，尤其对多品类用户",
+      "risk": "模型复杂度上升，需调整学习率和正则化"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 1,
+      "approach": "多兴趣建模",
+      "description": "引入 MultiInterestHead 模块，将用户序列映射到多个独立的兴趣向量，每个向量代表一个潜在兴趣方向，增强模型对用户潜在多样化兴趣的表达能力。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.finetune",
+        "description": "修改 finetune 方法，使其输出多个独立的兴趣向量，而非单一聚合向量。通过可学习的聚类中心或门控机制分离不同兴趣路径。",
+        "approach": "在 item_encoder 输出后，使用多个独立的注意力头（interest heads）对序列进行聚合，每个头学习不同的兴趣方向。最终输出 shape 为 [batch_size, interest_num, hidden_size] 的多兴趣表示。",
+        "theoretical_basis": "用户兴趣具有多维性和动态性（如多兴趣理论）。多兴趣建模已被证明能有效提升推荐多样性与惊喜性（如 COMI, MIND 模型）。"
+      },
+      "param_changes": {},
+      "expected_surprise_improvement": "20-30%",
+      "expected_overall_effect": "正面",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "case_analysis",
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "替换绝对位置编码为可学习的时间间隔编码或衰减注意力机制",
+      "param_changes": {},
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "TransformerBlock.forward",
+        "description": "修改注意力计算，引入基于时间间隔的相对位置偏置",
+        "approach": "在QK^T后加入t_i - t_j的时间差编码作为注意力偏置项",
+        "expected_effect": "增强模型对行为时序模式的敏感性，改善近期行为权重",
+        "risk": "需记录时间戳，增加数据依赖",
+        "theoretical_basis": "用户兴趣演化具有时间敏感性，相对时间比绝对位置更具语义意义（Kang & McAuley, 2018）"
+      },
+      "expected_effect": "提升NDCG@10约3-5%，尤其改善序列末尾预测",
+      "risk": "若无精确时间戳则需近似处理"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 2,
+      "approach": "探索性注意力",
+      "description": "修改 SelfAttention 机制，在注意力得分中引入可学习的探索性偏置项，鼓励模型关注与当前 query 语义差异较大但可能具有潜在吸引力的 item。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "SelfAttention.forward",
+        "description": "在计算 attention_scores 后，添加一个基于 item 差异性（如 embedding 距离）的探索性偏置项，再进行 softmax。该偏置项可参数化学习，控制探索强度。",
+        "approach": "计算 query 与 key 的语义相似性得分后，叠加一个基于 embedding 差异度的探索得分（如负 L2 距离），形成总得分。通过可学习温度参数平衡两者权重。",
+        "theoretical_basis": "探索-利用权衡（Exploration-Exploitation Tradeoff）是推荐系统长期性能的关键。探索性注意力可显式建模对非相似物品的关注，提升惊喜性（参考 ExploreRec, DiffNet++）。"
+      },
+      "param_changes": {},
+      "expected_surprise_improvement": "15-25%",
+      "expected_overall_effect": "中性",
+      "implementation_complexity": "高"
+    },
+    {
+      "source": "case_analysis",
+      "priority": 3,
+      "action_type": "data_change",
+      "description": "优化负采样策略，引入流行度校正或难负样本挖掘",
+      "param_changes": {
+        "negative_sampling": {
+          "strategy": "popularity_inverse_sampling",
+          "temperature": 0.75
+        }
+      },
+      "structural_change_detail": null,
+      "expected_effect": "缓解长尾物品训练不足问题，提升对2987类物品的召回",
+      "risk": "可能降低整体收敛速度"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 3,
+      "approach": "时间衰减位置编码",
+      "description": "修改位置编码方式，引入指数衰减因子，使较早的历史行为在注意力计算中获得更低权重，增强模型对近期兴趣变化的敏感度。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SASRec.add_position_embedding",
+        "description": "将原始的等距 position_ids 替换为基于时间衰减的权重向量，例如使用 exp(-k * t) 对位置嵌入进行加权，其中 t 为距离当前时刻的时间步。",
+        "approach": "在生成 position_ids 后，计算衰减权重向量 decay_weights = exp(-k * position_ids)，然后对 position_embeddings 进行加权：position_embeddings = position_embeddings * decay_weights.unsqueeze(-1)。",
+        "theoretical_basis": "用户兴趣具有时间衰减特性，近期行为比远期行为更具预测力。时间感知的位置编码已被证明能提升序列推荐性能（如 TiSASRec）。"
+      },
+      "param_changes": {
+        "k": 0.03
+      },
+      "expected_surprise_improvement": "10-15%",
+      "expected_overall_effect": "正面",
+      "implementation_complexity": "低"
+    },
+    {
+      "source": "case_analysis",
+      "priority": 4,
+      "action_type": "structure_change",
+      "description": "在损失函数中引入探索性正则项或混合目标（如BPR + InfoNCE）",
+      "param_changes": {
+        "loss": {
+          "type": "hybrid",
+          "components": [
+            {
+              "name": "InfoNCE",
+              "weight": 0.7
+            },
+            {
+              "name": "BPR",
+              "weight": 0.3
+            }
+          ]
+        }
+      },
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "Trainer.train_step",
+        "description": "实现混合损失计算",
+        "approach": "同时计算InfoNCE与BPR loss并加权求和",
+        "expected_effect": "平衡区分度与排序性能，改善惊喜推荐",
+        "risk": "需调优权重系数",
+        "theoretical_basis": "BPR更关注序关系，有助于捕捉'从未交互→交互'的惊喜跳变"
+      },
+      "expected_effect": "提升Recall@20中长尾物品占比",
+      "risk": "可能轻微降低热门物品准确率"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 4,
+      "approach": "对比学习增强",
+      "description": "在训练过程中引入对比学习损失，将用户正样本与其语义差异较大的‘难负样本’进行对比，迫使模型学习区分‘不同但相关’与‘不同且无关’的物品。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "FinetuneTrainer.iteration",
+        "description": "在训练循环中，对每个正样本采样一组语义差异大的难负样本（如不同类别的热门物品），构建对比学习三元组，添加 InfoNCE 损失。",
+        "approach": "使用 embedding 空间中距离较远的物品作为难负样本，计算 InfoNCE 损失：L_contrast = -log(exp(sim(pos)/τ) / Σ(exp(sim(neg_i)/τ)))。",
+        "theoretical_basis": "对比学习通过拉近正样本、推远负样本，增强表示学习的判别能力。难负样本对比可提升模型对跨类别相关性的识别（如 S3-Rec, CL4SRec）。"
+      },
+      "param_changes": {
+        "temperature": 0.07,
+        "neg_sample_strategy": "hard_negative"
+      },
+      "expected_surprise_improvement": "10-20%",
+      "expected_overall_effect": "正面",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 5,
+      "approach": "负采样改进",
+      "description": "改进负采样策略，引入类别感知的负采样，确保负样本不仅不等于正样本，且来自不同类别，从而增强模型对跨类别推荐的判别能力。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "utils.py",
+        "target_class_or_function": "neg_sample_dns",
+        "description": "修改负采样函数，使其优先从与正样本不同类别的物品中采样负样本，避免采样到同一兴趣领域的‘假负样本’。",
+        "approach": "传入 item2category 映射，先获取正样本类别，然后从其他类别中随机采样负样本。",
+        "theoretical_basis": "传统均匀负采样可能采样到用户潜在感兴趣的‘假负样本’，导致学习信号噪声大。类别感知负采样可提升模型对真实负样本的判别能力（如 CML, BPR-CF）。"
+      },
+      "param_changes": {},
+      "expected_surprise_improvement": "5-10%",
+      "expected_overall_effect": "中性",
+      "implementation_complexity": "中"
+    },
+    {
+      "source": "surprise_analysis",
+      "priority": 6,
+      "approach": "多样性约束",
+      "description": "在训练损失中添加多样性正则化项，惩罚推荐列表中物品之间的高相似性，鼓励模型生成跨类别的推荐。",
+      "action_type": "structure_change",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "FinetuneTrainer.iteration",
+        "description": "在每步训练中，计算当前 batch 推荐列表的类别熵或 embedding 方差，作为多样性正则项加入总损失。",
+        "approach": "计算 batch 内推荐 item embedding 的平均余弦相似度，用 1 - avg_sim 作为多样性得分，添加 -λ * diversity_score 到总损失。",
+        "theoretical_basis": "多样性是惊喜性的基础。正则化方法可显式优化推荐列表的分布特性，避免推荐结果集中化（如 DPP, DivRank）。"
+      },
+      "param_changes": {
+        "diversity_lambda": 0.1
+      },
+      "expected_surprise_improvement": "5-10%",
+      "expected_overall_effect": "可能轻微负面",
+      "implementation_complexity": "中"
+    }
+  ],
+  "meta_summary": "案例分析: 模型最大的问题是单兴趣架构无法建模用户多兴趣状态，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec），否则仅调参无法突破表达瓶颈。\n惊喜分析: 当前模型架构（SASRec）本质上是基于自回归序列建模，其核心机制是通过自注意力捕捉用户历史行为序列中的局部和全局依赖关系。这种设计天然倾向于强化用户已表现出的兴趣模式，导致推荐结果高度集中在用户历史交互物品的相似邻域内。模型缺乏显式机制去建模‘差异性但可接受’的跨兴趣迁移路径，因此在面对‘惊喜’交互时表现薄弱。根本原因在于：推荐逻辑完全由历史序列的相似性驱动，没有引入外部激励或结构化约束来探索潜在但未被激活的兴趣维度。"
+}

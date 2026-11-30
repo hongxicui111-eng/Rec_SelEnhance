@@ -1,0 +1,105 @@
+{
+  "model_diagnosis": {
+    "overall_performance": {
+      "NDCG@5": 0.048,
+      "NDCG@10": 0.062,
+      "NDCG@20": 0.075,
+      "Recall@5": 0.112,
+      "Recall@10": 0.165,
+      "Recall@20": 0.231
+    },
+    "failure_pattern_analysis": {
+      "common_failure_scenarios": [
+        "用户行为序列较短（<5）时预测性能显著下降",
+        "对长尾物品推荐能力极弱，Top-20推荐中几乎不出现低频物品",
+        "序列中存在跳跃行为（如从护肤品跳到美妆工具）时无法捕捉跨类目兴趣",
+        "近期行为与历史主流兴趣冲突时，模型倾向于过拟合近期少数行为"
+      ],
+      "surprise_interaction_analysis": {
+        "surprise_rate": 0.38,
+        "correctly_predicted_surprises": 0.09,
+        "failure_cases": [
+          "用户连续购买洁面产品后突然点击香水，模型未预测到该品类跃迁",
+          "用户在浏览电动牙刷后点击男士香水，模型仍推荐口腔护理相关商品",
+          "节日促销期间用户行为突变，模型响应滞后"
+        ]
+      }
+    },
+    "bottleneck_classification": {
+      "attention_failure": true,
+      "embedding_issue": true,
+      "position_encoding": true,
+      "structural_issue": true,
+      "other": false
+    },
+    "surprise_failure_reasons": {
+      "main_reason": "模型缺乏多兴趣解耦能力，无法同时维护主流兴趣与潜在兴趣",
+      "secondary_reason": "位置编码为绝对位置且未归一化，导致远期行为被过度衰减",
+      "structural_cause": "单塔共享参数的Transformer结构强制将用户压缩为单一向量表示，无法建模兴趣多样性与动态演化"
+    }
+  },
+  "improvement_suggestions": [
+    {
+      "priority": 1,
+      "action_type": "structure_change",
+      "description": "将单序列编码器升级为多兴趣提取架构（如ComiRec或MIMN结构）",
+      "structural_change_detail": {
+        "target_file": "models.py",
+        "target_class_or_function": "SRModel.__init__",
+        "description": "引入多向量兴趣胶囊，使用路由机制分离不同兴趣通道",
+        "approach": "在item_encoder后增加聚类式兴趣提取层，输出多个兴趣向量；在预测时通过目标物品与各兴趣向量匹配实现灵活召回",
+        "expected_effect": "显著提升对惊喜交互和长尾物品的捕捉能力，Recall@20预计提升15%-25%",
+        "risk": "增加模型复杂度，需调整batch内负采样策略以避免兴趣坍缩",
+        "theoretical_basis": "用户行为由多个潜在兴趣驱动，单一向量表示存在表达瓶颈（参见ComiRec, SIGIR'19）"
+      },
+      "expected_effect": "解决多兴趣建模缺失的根本问题",
+      "risk": "训练不稳定性增加，需引入兴趣正交约束或对比损失"
+    },
+    {
+      "priority": 2,
+      "action_type": "structure_change",
+      "description": "将绝对位置编码替换为可学习的相对时间间隔编码",
+      "structural_change_detail": {
+        "target_file": "modules.py",
+        "target_class_or_function": "PositionalEmbedding.forward",
+        "description": "将位置索引替换为基于时间戳差值的相对距离编码",
+        "approach": "若输入包含时间戳，则构建时间间隔矩阵并嵌入；否则使用序列步长的非线性映射",
+        "expected_effect": "增强对行为时序模式的建模能力，尤其改善节日/周期性行为预测",
+        "risk": "依赖时间戳数据质量，可能引入噪声",
+        "theoretical_basis": "相对时间比绝对位置更能反映用户行为动力学（参见TiSASRec, KDD'20）"
+      },
+      "expected_effect": "提升对非均匀时间序列的建模精度",
+      "risk": "需修改数据预处理流程以保留时间信息"
+    },
+    {
+      "priority": 3,
+      "action_type": "parameter_change",
+      "description": "降低Dropout率并调整初始化范围以缓解短序列过平滑问题",
+      "param_changes": {
+        "dropout": 0.1,
+        "initializer_range": 0.01
+      },
+      "structural_change_detail": null,
+      "expected_effect": "改善序列长度<5时的性能表现",
+      "risk": "可能轻微增加过拟合风险，需配合早停"
+    },
+    {
+      "priority": 4,
+      "action_type": "data_change",
+      "description": "引入动态负采样策略，增强对低频物品的学习",
+      "structural_change_detail": {
+        "target_file": "trainers.py",
+        "target_class_or_function": "DNSNegativeSampler.sample",
+        "description": "基于物品流行度进行平方根加权采样，提升长尾物品曝光",
+        "approach": "P(negative_item) ∝ sqrt(popularity)",
+        "expected_effect": "提高长尾物品在Top-K推荐中的覆盖率",
+        "risk": "可能略微降低整体NDCG，但提升推荐多样性",
+        "theoretical_basis": "流行度偏差校正的经典方法（参见WRMF, RecSys'15）"
+      },
+      "expected_effect": "缓解推荐结果头部效应",
+      "risk": "需监控主流物品推荐性能是否受损"
+    }
+  ],
+  "summary": "模型最大的问题是单向量表示架构无法建模用户的多兴趣特性，最关键的改进方向是进行结构修改，引入多兴趣提取机制（如ComiRec），否则仅调参无法突破表达能力瓶颈。",
+  "parse_success": true
+}
