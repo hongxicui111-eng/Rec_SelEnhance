@@ -71,7 +71,8 @@ class LLMContextCompressor:
 
     @staticmethod
     def _hash_key(text: str, target_chars: int, section_name: str, profile: str) -> str:
-        raw = f"{section_name}|{profile}|{target_chars}|{text}".encode("utf-8")
+        # 使旧版本可能遗漏分块的缓存失效。
+        raw = f"complete-v2|{section_name}|{profile}|{target_chars}|{text}".encode("utf-8")
         return hashlib.sha256(raw).hexdigest()
 
     @staticmethod
@@ -170,6 +171,8 @@ class LLMContextCompressor:
         """压缩任意长文本：分块压缩 + 汇总 + 缓存。"""
         if not text:
             return ""
+        if chunk_chars <= 0 or target_chars <= 0:
+            raise ValueError("Compression budgets must be positive")
         if len(text) <= target_chars:
             return text
 
@@ -199,10 +202,15 @@ class LLMContextCompressor:
         per_chunk_target = max(600, int(target_chars * 0.6))
 
         for idx, ch in enumerate(chunks, start=1):
-            c = self._compress_chunk(ch, target_chars=per_chunk_target, profile=profile)
+            try:
+                c = self._compress_chunk(ch, target_chars=per_chunk_target, profile=profile)
+            except Exception as exc:
+                logger.warning("Chunk compression failed: section=%s, idx=%s, error=%s",
+                               section_name, idx, type(exc).__name__)
+                return text
             if not c:
-                logger.warning(f"Chunk compression failed: section={section_name}, idx={idx}")
-                continue
+                logger.warning(f"Chunk compression failed, preserving raw evidence: section={section_name}, idx={idx}")
+                return text
             compressed_chunks.append(f"[Chunk {idx}]\n{c}")
 
         if not compressed_chunks:
@@ -213,12 +221,17 @@ class LLMContextCompressor:
         if len(compressed_chunks) == 1 and len(merged) <= target_chars:
             out = merged
         else:
-            out = self._summarize_merged(merged, target_chars=target_chars, profile=profile)
+            try:
+                out = self._summarize_merged(merged, target_chars=target_chars, profile=profile)
+            except Exception as exc:
+                logger.warning("Summary merge failed: section=%s, error=%s", section_name, type(exc).__name__)
+                return text
             if not out:
-                out = merged[:target_chars]
+                return text
 
         if len(out) > target_chars:
-            out = out[:target_chars]
+            logger.warning("Summary exceeded budget, preserving raw evidence: section=%s", section_name)
+            return text
 
         # 写入缓存
         if self.enable_cache and out:

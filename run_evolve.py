@@ -104,6 +104,8 @@ def parse_args():
                               help="LLM 温度 (默认: 0.7)")
     evolve_group.add_argument("--timeout", type=int, default=7200,
                               help="训练超时秒数 (默认: 7200)")
+    evolve_group.add_argument("--smoke-epochs", type=int, default=1,
+                              help="候选正式训练前的短训轮数，0关闭 (默认: 1)")
 
     # ---- 其他 ----
     parser.add_argument("--log-dir", default="logs",
@@ -173,6 +175,7 @@ def build_config(args) -> AgentConfig:
     config.max_iterations = args.iterations
     config.llm_temperature = args.temperature
     config.train_timeout = args.timeout
+    config.smoke_epochs = args.smoke_epochs
     config.log_dir = args.log_dir
 
     # 惊喜评估配置
@@ -236,8 +239,11 @@ def main():
 
     # 启动进化
     agent = RecSelfEvolveAgent(config=config)
+    agent.current_strategy = args.strategy
     try:
         result = agent.evolve()
+        if result.get("termination_reason") == "baseline_failed":
+            raise RuntimeError("No verified baseline was produced; inspect the experiment journal")
 
         # 保存结果
         os.makedirs(config.log_dir, exist_ok=True)
@@ -255,10 +261,12 @@ def main():
         print("\n\n用户中断。实验日志: {}".format(
             os.path.join(config.log_dir, config.journal_file)
         ))
+        sys.exit(130)
     except Exception as e:
         print(f"\n错误: {e}")
         import traceback
         traceback.print_exc()
+        sys.exit(1)
 
 
 if __name__ == "__main__":

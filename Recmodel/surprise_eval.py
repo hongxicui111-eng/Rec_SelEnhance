@@ -39,6 +39,7 @@ class SurpriseEvaluator:
         self.cuda_condition = True and not self.args.no_cuda
         self.device = torch.device("cuda" if self.cuda_condition else "cpu")
 
+    @torch.no_grad()
     def evaluate_on_subset(self, user_seq, rating_matrix, 
                            subset_indices: Optional[List[int]] = None,
                            full_sort: bool = True) -> Dict:
@@ -92,13 +93,13 @@ class SurpriseEvaluator:
             
             # 对子集用户需要映射回原始 user_seq 的索引
             if subset_indices is not None:
-                original_indices = [subset_indices[idx] for idx in range(len(batch_user_index))]
-                batch_original_indices = np.array(original_indices[:len(batch_user_index)])
+                batch_original_indices = np.array([subset_indices[int(idx)] for idx in batch_user_index])
                 rating_pred[rating_matrix[batch_original_indices].toarray() > 0] = 0
             else:
                 rating_pred[rating_matrix[batch_user_index].toarray() > 0] = 0
             
-            ind = np.argpartition(rating_pred, -20)[:, -20:]
+            topk = min(20, rating_pred.shape[1])
+            ind = np.argpartition(rating_pred, -topk)[:, -topk:]
             arr_ind = rating_pred[np.arange(len(rating_pred))[:, None], ind]
             arr_ind_argsort = np.argsort(arr_ind)[np.arange(len(rating_pred)), ::-1]
             batch_pred_list = ind[np.arange(len(rating_pred))[:, None], arr_ind_argsort]
@@ -217,7 +218,8 @@ class SurpriseEvaluator:
                         train_matrix, valid_matrix, test_matrix,
                         surprise_subset_path: str = None,
                         item_text_map: Dict = None,
-                        num_train_subset: int = 500) -> Dict:
+                        num_train_subset: int = 500,
+                        validation_only: bool = False) -> Dict:
         """
         完整评估流程
         
@@ -229,13 +231,13 @@ class SurpriseEvaluator:
         Returns:
             Full evaluation report dict
         """
-        report = {}
+        report = {"evaluation_split": "validation" if validation_only else "test"}
         
         # --- 1. 整体测试集评估 ---
-        print("=== Evaluating on full test set ===")
-        test_result = self.evaluate_on_subset(test_data, test_matrix)
-        report["test_full"] = test_result["metrics"]
-        print(f"  Test metrics: {test_result['metrics']}")
+        if not validation_only:
+            print("=== Evaluating on full test set ===")
+            test_result = self.evaluate_on_subset(test_data, test_matrix)
+            report["test_full"] = test_result["metrics"]
         
         # --- 2. 整体验证集评估 ---
         print("=== Evaluating on full validation set ===")
@@ -246,8 +248,9 @@ class SurpriseEvaluator:
         # --- 3. 训练子集评估 ---
         print(f"=== Evaluating on training subset ({num_train_subset} users) ===")
         import random
-        train_subset_indices = random.sample(range(len(train_data)), 
-                                              min(num_train_subset, len(train_data)))
+        rng = random.Random(getattr(self.args, 'seed', 42))
+        train_subset_indices = rng.sample(range(len(train_data)),
+                                         min(num_train_subset, len(train_data)))
         train_subset_result = self.evaluate_on_subset(
             train_data, train_matrix, subset_indices=train_subset_indices
         )
@@ -262,13 +265,19 @@ class SurpriseEvaluator:
             with open(surprise_subset_path, 'r', encoding='utf-8') as f:
                 surprise_data = json.load(f)
             # 惊喜子集的用户在 test split 中
+            # Legacy cohorts belong to the test split. Validation feedback must
+            # explicitly carry its split and cannot reuse those user indices.
+            if validation_only:
+                surprise_data = [c for c in surprise_data if c.get("split") == "validation"]
             surprise_indices = [c["user_id"] for c in surprise_data]
+            cohort_data = valid_data if validation_only else test_data
+            cohort_matrix = valid_matrix if validation_only else test_matrix
             # 过滤掉不在 test_data 范围内的
-            surprise_indices = [idx for idx in surprise_indices if idx < len(test_data)]
+            surprise_indices = [idx for idx in surprise_indices if 0 <= idx < len(cohort_data)]
             if surprise_indices:
                 print(f"=== Evaluating on surprise subset ({len(surprise_indices)} users) ===")
                 surprise_result = self.evaluate_on_subset(
-                    test_data, test_matrix, subset_indices=surprise_indices
+                    cohort_data, cohort_matrix, subset_indices=surprise_indices
                 )
                 report["surprise_subset"] = surprise_result["metrics"]
                 print(f"  Surprise subset metrics: {surprise_result['metrics']}")
@@ -281,6 +290,11 @@ class SurpriseEvaluator:
         
         # --- 6. 生成诊断摘要 ---
         report["diagnosis"] = self._generate_diagnosis(report, item_text_map)
+        if validation_only:
+            report["diagnosis"] = {
+                key: value.replace("测试", "验证") if isinstance(value, str) else value
+                for key, value in report["diagnosis"].items()
+            }
         
         return report
 
@@ -295,7 +309,7 @@ class SurpriseEvaluator:
         """
         comparison = {}
         
-        test_metrics = report.get("test_full", {})
+        test_metrics = report.get("test_full", report.get("val_full", {}))
         train_metrics = report.get("train_subset", {})
         surprise_metrics = report.get("surprise_subset", {})
         val_metrics = report.get("val_full", {})
@@ -329,7 +343,7 @@ class SurpriseEvaluator:
             comparison["surprise_gap"] = surprise_gap
         
         # 验证集一致性: val - test
-        if test_metrics and val_metrics:
+        if report.get("test_full") and val_metrics:
             val_test_consistency = {}
             for key in ["NDCG@5", "NDCG@10", "NDCG@20", "Recall@5", "Recall@10", "Recall@20"]:
                 if key in val_metrics and key in test_metrics:

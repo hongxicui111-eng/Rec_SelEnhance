@@ -530,7 +530,7 @@ class LLMCaseAnalyzer:
             "case_analysis": case_analysis,
             "surprise_analysis": surprise_analysis,
             "evaluation_report": {
-                "overall_metrics": evaluation_report.get("test_full", {}),
+                "overall_metrics": evaluation_report.get("val_full", evaluation_report.get("test_full", {})),
                 "surprise_metrics": evaluation_report.get("surprise_subset", {}),
                 "train_subset_metrics": evaluation_report.get("train_subset", {}),
                 "diagnosis": evaluation_report.get("diagnosis", {}),

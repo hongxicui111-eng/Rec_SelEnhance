@@ -31,6 +31,8 @@ build/
 # Log files
 *.log
 logs/
+logs_v2/
+.agent_runs/
 
 # Large data files (keep data processing scripts)
 Recmodel/data/Beauty_train.txt

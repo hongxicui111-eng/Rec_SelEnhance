@@ -96,9 +96,10 @@ class RecSelfEvolveAgent:
         self.iter_memory = IterativeMemory(
             project_root=self.config.project_root,
             log_dir=self.config.log_dir,
-            source_files=list(self.adapter.SOURCE_FILE_MAP.keys()),
+            source_files=dict(self.adapter.SOURCE_FILE_MAP),
         )
         self.guard = EvolutionQualityGuard(
+            primary_metric=self.config.primary_metric,
             window_size=self.config.quality_window,
             degrade_threshold=self.config.degrade_threshold,
             plateau_threshold=self.config.plateau_threshold,
@@ -190,6 +191,7 @@ class RecSelfEvolveAgent:
             gpu_id=self.config.gpu_id,
             output_dir=self.config.output_dir,
             extra_args=self.config.extra_args,
+            require_structured_result=self.config.require_structured_result,
         )
 
     def _load_item_text_map(self) -> dict:
@@ -220,459 +222,9 @@ class RecSelfEvolveAgent:
     # ════════════════════════════════════════
 
     def evolve(self, max_iterations: Optional[int] = None) -> dict:
-        """
-        启动自进化循环 (v0.5 — 增强自纠错闭环)
-        
-        核心改进:
-        1. 每次训练后立即检查是否成功, 失败则进入自纠错内循环
-        2. 自纠错内循环: 提取错误 → 判断类型 → 修源码/调参数 → 重训 → 重复
-        3. 基线训练失败不再简单跳过, 而是尝试修复源码中的 bug
-        4. 自纠错轮数从 2-3 轮增加到 5-10 轮
-        """
-        max_iters = max_iterations or self.config.max_iterations
-        logger.info(f"Starting evolution: {max_iters} max iterations")
-
-        print(f"\n{'='*60}")
-        print(f"  RecSelfEvolve — 推荐系统自增强 Agent (v0.6)")
-        print(f"  核心改进: 代码查询模式 — LLM 按需获取代码, 不塞全部源码+截断")
-        print(f"  LLM: {self.config.llm_model} @ {self.config.llm_api_url}")
-        print(f"  Project: {self.config.project_root}")
-        print(f"  Backbone: {self.adapter.backbone}")
-        print(f"  Dataset: {self.adapter.data_name}")
-        print(f"  Max iterations: {max_iters}")
-        print(f"  Max code fix rounds: {self._max_code_fix_rounds}")
-        print(f"  Max self correction rounds: {self._max_self_correction_rounds}")
-        mode_str = "QUERY (LLM按需获取代码)" if self._code_query_enabled else "TRADITIONAL (塞全部源码)"
-        if self._multi_role_enabled:
-            mode_str = "MULTI-ROLE (Planner→Researcher→Coder)"
-        print(f"  Code analysis mode: {mode_str}")
-        print(f"  Max query rounds: {self.config.max_query_rounds}")
-        print(f"{'='*60}\n")
-
-        # ---- Step 0: 检查 LLM 健康状态 ----
-        self._check_llm_health()
-
-        # ---- 记录上一轮 retrain 结果 (用于后续迭代跳过 baseline 训练) ----
-        last_retrain_metrics = None  # 上一轮 retrain 的指标
-        last_retrain_result = None   # 上一轮 retrain 的完整结果
-
-        # ---- 主循环 ----
-        for i in range(max_iters):
-            self.current_iteration = i
-            print(f"\n{'─'*50}")
-            print(f"  [Iteration {i+1}/{max_iters}]  strategy={self.current_strategy}  consecutive_fail={self._consecutive_fail_count}")
-            print(f"{'─'*50}")
-
-            # ── Phase 0: 预检 — 训练前检查源码是否有语法/导入错误 ──
-            preflight = self._phase_preflight_check()
-            if preflight["status"] == "FAIL":
-                print(f"  ⚠ Preflight check FAILED: {len(preflight['errors'])} issues found")
-                for err in preflight["errors"]:
-                    print(f"    ✗ {err['file']}: {err['error_type']} @ line {err.get('line', '?')} — {err.get('error_message', '')[:80]}")
-                
-                # ── 预检发现问题 → 先修复源码语法错误, 再训练 ──
-                print(f"  🔁 触发预检修复自纠错...")
-                fix_result = self._preflight_fix_and_retry(preflight, iteration=i)
-                if fix_result is None:
-                    # 预检修复也失败 → 跳过本轮
-                    print(f"  ⏭ Preflight fix failed, skipping iteration")
-                    self._consecutive_fail_count += 1
-                    self.journal.record({
-                        "iteration": i, "status": "PREFLIGHT_FAILED",
-                        "preflight_errors": preflight["errors"],
-                    })
-                    continue
-                # 预检修复成功 → 继续后续流程
-                print(f"  ✓ Preflight fix successful, proceeding to training")
-
-            # --- Phase 0.5: 保存当前轮次的源码快照 ---
-            self.iter_memory.save_source_snapshot(i)
-
-            # ── Phase 1: 获取当前指标 ──
-            # ★★★ 关键优化: 只有第一轮需要 baseline 训练 ★★★
-            # 从第二轮开始, 上一轮的 retrain 已经训练了修改后的代码并得到指标,
-            # 当前轮次的代码已经是修改后的版本, 不需要重新训练 baseline!
-            if i == 0 or last_retrain_metrics is None:
-                # 第一轮 / 上一轮 retrain 失败无指标 → 需要跑 baseline 训练
-                print(f"  🔄 Running baseline training (iteration {i+1} needs fresh metrics)")
-                train_result = self._phase_run_verify_fix_retry(
-                    iteration=i,
-                    param_overrides=None,
-                    phase_name="baseline",
-                )
-
-                if train_result["status"] != "SUCCESS":
-                    # run-verify-fix-retry 闭环已经尝试了所有可能的修复
-                    # 如果仍然失败 → 只有真正无法修复的问题才跳过
-                    print(f"  ⏭ Baseline training failed after all self-correction attempts")
-                    print(f"     Final error: {train_result.get('error', '')[:100]}")
-                    print(f"     Error category: {train_result.get('error_category', 'UNKNOWN')}")
-                    
-                    self._consecutive_fail_count += 1
-                    self.journal.record({
-                        "iteration": i,
-                        "status": train_result["status"],
-                        "error": train_result.get("error", ""),
-                        "error_category": train_result.get("error_category", ""),
-                        "fix_attempts": train_result.get("fix_attempts", 0),
-                    })
-                    
-                    # 如果连续失败太多 → 尝试回滚到原始源码状态
-                    if self._consecutive_fail_count >= 3:
-                        print(f"  ⚠ 连续失败 {self._consecutive_fail_count} 次 → 回滚所有源码修改!")
-                        self._rollback_all_source_changes()
-                        self._consecutive_fail_count = 0
-                        print(f"  ↩ 所有源码修改已回滚, 下一轮使用原始代码")
-                    continue
-                
-                # 训练成功 → 清零连续失败计数
-                self._consecutive_fail_count = 0
-
-                # --- Phase 2: 提取指标 ---
-                metrics = train_result.get("metrics", {})
-                print(f"  📊 {self.adapter.format_metrics_for_llm(metrics)}")
-            else:
-                # 第二轮+ → 直接使用上一轮 retrain 的指标, 跳过 baseline 训练!
-                metrics = last_retrain_metrics
-                print(f"  ⏭ Skipping baseline training — using metrics from previous iteration's retrain")
-                print(f"  📊 {self.adapter.format_metrics_for_llm(metrics)}")
-
-            # --- Phase 2.5: 惊喜评估 + 错误案例分析 ---
-            surprise_and_analysis = self._phase_surprise_analysis(metrics)
-            if surprise_and_analysis:
-                self._last_surprise_report = surprise_and_analysis.get("evaluation_report")
-                self._last_case_analysis = surprise_and_analysis.get("case_analysis")
-                self._last_wrong_text_cases = surprise_and_analysis.get("wrong_text_cases")
-                
-                diagnosis = surprise_and_analysis.get("evaluation_report", {}).get("diagnosis", {})
-                if diagnosis:
-                    print(f"  🎯 Diagnosis:")
-                    if "overfitting" in diagnosis:
-                        print(f"    Overfitting: {diagnosis['overfitting']} — {diagnosis.get('overfit_note', '')}")
-                    if "surprise_capture" in diagnosis:
-                        print(f"    Surprise: {diagnosis['surprise_capture']} — {diagnosis.get('surprise_note', '')}")
-                    if "metric_balance" in diagnosis:
-                        print(f"    Balance: {diagnosis['metric_balance']} — {diagnosis.get('metric_note', '')}")
-                
-                self.journal.record({
-                    "iteration": i,
-                    "phase": "surprise_analysis",
-                    "status": "SURPRISE_ANALYSIS",
-                    "surprise_report": surprise_and_analysis.get("evaluation_report_summary"),
-                    "case_analysis_summary": surprise_and_analysis.get("case_analysis_summary"),
-                })
-
-            # --- Phase 3: 安全护栏 ---
-            violations = self.safety.check_metrics(metrics)
-            if violations:
-                print(f"  ⚠ Safety: {violations}")
-                # 安全护栏拦截 → 代码未修改, 下一轮仍可使用当前指标
-                last_retrain_metrics = metrics
-                print(f"  ⚠ Metrics preserved for next iteration (code unchanged)")
-                self.journal.record({
-                    "iteration": i, "status": "SAFETY_VIOLATION",
-                    "metrics": metrics, "error": "; ".join(violations),
-                })
-                continue
-
-            # --- Phase 4: LLM 分析 + 提案 ---
-            if self._multi_role_enabled:
-                # 多角色工作流: Planner → Researcher → Coder → Debugger
-                proposal_result = self._phase_multi_role_analyze_and_propose(metrics)
-            elif self._code_query_enabled:
-                # 查询模式: LLM 按需获取代码, 不塞全部源码 (核心新增!)
-                proposal_result = self._phase_query_based_analyze_and_propose(metrics)
-            else:
-                # 传统模式: 塞全部源码 + 截断
-                proposal_result = self._phase_analyze_and_propose(metrics)
-            if proposal_result is None:
-                print(f"  ⚠ LLM analysis failed, skipping")
-                # LLM分析失败 → 代码未修改, 下一轮仍可使用当前指标
-                last_retrain_metrics = metrics
-                print(f"  ⚠ Metrics preserved for next iteration (code unchanged)")
-                continue
-
-            param_changes = proposal_result.get("param_changes", {})
-            structural_changes = proposal_result.get("structural_changes", [])
-            explanation = proposal_result.get("explanation", "")
-
-            print(f"  💡 Analysis: {explanation[:120]}...")
-            print(f"  🔧 Param changes: {json.dumps(param_changes, ensure_ascii=False)[:200]}")
-            if structural_changes:
-                print(f"  🏗️ Structural changes: {len(structural_changes)} modifications")
-                for sc in structural_changes:
-                    print(f"    → [{sc.get('target_file', '?')}] "
-                          f"{sc.get('target_class_or_function', '?')}: "
-                          f"{sc.get('description', '?')[:60]}...")
-            else:
-                print(f"  🏗️ No structural changes proposed")
-
-            # --- Phase 5: 应用结构修改 (如果有) ---
-            struct_result = None
-            if structural_changes:
-                print(f"  🏗️ Applying {len(structural_changes)} structural changes...")
-                struct_result = self.struct_applier.apply_structural_changes(structural_changes)
-
-                if struct_result["status"] == "ROLLBACK":
-                    print(f"  ↩ Structural changes rolled back: {struct_result.get('rollback_reason', '')[:100]}")
-                    self.iter_memory.record_rollback(
-                        iteration=i,
-                        reason=struct_result.get("rollback_reason", "validation failed"),
-                    )
-                    
-                    # ── 自纠错: 让 LLM 修正校验失败的结构修改代码 ──
-                    print(f"  🔁 触发结构修改代码自纠错...")
-                    validation_failures = struct_result.get("failed_changes", [])
-                    if not validation_failures:
-                        validation_failures = [{
-                            "description": sc.get("description", "unknown"),
-                            "error_type": "validation_error",
-                            "error": struct_result.get("rollback_reason", "validation failed"),
-                            "target_class_or_function": sc.get("target_class_or_function", "?"),
-                        } for sc in structural_changes]
-                    
-                    fix_result = self._phase_structure_validation_retry(
-                        iteration=i,
-                        original_structural_changes=structural_changes,
-                        validation_failures=validation_failures,
-                    )
-                    
-                    if fix_result and fix_result["status"] in ("SUCCESS", "PARTIAL_SUCCESS"):
-                        struct_result = fix_result
-                        revised_structural_changes = fix_result.get("applied_changes", structural_changes)
-                        structural_changes = revised_structural_changes
-                        print(f"  ✓ 结构修改自纠错成功: {fix_result['status']}")
-                        self._last_structural_changes = fix_result.get("applied_changes", [])
-                    else:
-                        print(f"  ✗ 结构修改自纠错也失败，仅尝试参数修改")
-                        structural_changes = []
-                        struct_result = None
-                    
-                    self.journal.record({
-                        "iteration": i, "status": "STRUCTURE_ROLLBACK_WITH_RETRY",
-                        "metrics": metrics,
-                        "structural_changes": structural_changes,
-                        "error": struct_result.get("rollback_reason", "") if struct_result else "",
-                    })
-                elif struct_result["status"] == "SUCCESS" or struct_result["status"] == "PARTIAL_SUCCESS":
-                    # 防御性兜底：状态显示成功但没有任何实际应用，按失败处理
-                    applied_count = len(struct_result.get("applied_changes", []))
-                    if applied_count == 0:
-                        print(f"  ✗ Structural changes reported {struct_result['status']} but applied_changes=0; treat as failed")
-                        structural_changes = []
-                        struct_result = {
-                            **struct_result,
-                            "status": "ALL_FAILED",
-                            "error": "No structural changes were actually applied",
-                        }
-                    else:
-                        print(f"  ✓ Structural changes applied: {struct_result['status']}")
-                        print(f"    Files modified: {struct_result.get('files_modified', [])}")
-                        self._last_structural_changes = struct_result.get("applied_changes", [])
-                elif struct_result["status"] == "ALL_FAILED":
-                    # ── ALL_FAILED 重试机制: 将匹配失败诊断反馈给 LLM, 让它修正 ──
-                    print(f"  ✗ All structural changes failed — triggering SEARCH/REPLACE retry...")
-                    detailed_failure = struct_result.get("detailed_failure_info", [])
-
-                    # 打印详细失败诊断
-                    for df in detailed_failure:
-                        print(f"     问题: [{df.get('target_file', '?')}] "
-                              f"{df.get('description', '?')[:60]}")
-                        for ed in df.get("failed_edit_details", []):
-                            diag = ed.get("match_diagnostic", {})
-                            ratio = diag.get("best_fuzzy_ratio", "N/A")
-                            non_match = diag.get("level1_non_matching_lines", "N/A")
-                            print(f"       Edit {ed.get('edit_idx', '?')}: "
-                                  f"best_fuzzy_ratio={ratio}, "
-                                  f"non_matching_lines={non_match}, "
-                                  f"search_preview={ed.get('search_text_preview', '?')[:60]}...")
-
-                    # ── 自纠错: 让 LLM 根据 实际源码 + 失败诊断 重新编写 search 文本 ──
-                    fix_result = self._phase_search_replace_retry(
-                        iteration=i,
-                        original_structural_changes=structural_changes,
-                        detailed_failure_info=detailed_failure,
-                    )
-
-                    if fix_result and fix_result["status"] in ("SUCCESS", "PARTIAL_SUCCESS"):
-                        # 重试成功 → 使用修正后的结果
-                        struct_result = fix_result
-                        revised_structural_changes = fix_result.get("applied_changes", structural_changes)
-                        structural_changes = revised_structural_changes
-                        print(f"  ✓ SEARCH/REPLACE 重试成功: {fix_result['status']}")
-                        print(f"    修改文件: {fix_result.get('files_modified', [])}")
-                        self._last_structural_changes = fix_result.get("applied_changes", [])
-                        self.journal.record({
-                            "iteration": i, "status": "STRUCTURE_ALL_FAILED_WITH_RETRY_SUCCESS",
-                            "metrics": metrics,
-                            "structural_changes": structural_changes,
-                            "original_structural_changes": proposal_result.get("structural_changes", []),
-                            "detailed_failure_info": detailed_failure,
-                        })
-                    else:
-                        # 重试也失败 → 不可恢复
-                        # ── 关键决策: 是否跳过本轮 ──
-                        # 如果提案的核心意图是结构修改 (代码变更), 用原代码训练没有意义
-                        # 但如果提案还有独立的参数修改, 仍然可以仅做参数修改训练
-                        if param_changes:
-                            # 有独立的参数修改 → 仅保留参数修改, 跳过结构修改
-                            print(f"  ⚠ 结构修改失败但有参数修改 → 仅尝试参数修改")
-                            structural_changes = []
-                            self.journal.record({
-                                "iteration": i, "status": "STRUCTURE_ALL_FAILED_RETRY_ALSO_FAILED_WITH_PARAM_FALLBACK",
-                                "metrics": metrics,
-                                "structural_changes": proposal_result.get("structural_changes", []),
-                                "failed_changes": struct_result.get("failed_changes", []),
-                                "detailed_failure_info": detailed_failure,
-                                "retry_result": fix_result,
-                                "param_changes": param_changes,
-                                "error": "Structural changes failed, retry also failed; falling back to param-only",
-                            })
-                        else:
-                            # 没有参数修改 → 本轮完全无法产生有效变更, 跳过
-                            print(f"  ✗ SEARCH/REPLACE 重试也失败且无参数修改 — 本轮完全无效，跳过")
-                            structural_changes = []
-                            self.journal.record({
-                                "iteration": i, "status": "STRUCTURE_ALL_FAILED_RETRY_ALSO_FAILED",
-                                "metrics": metrics,
-                                "structural_changes": proposal_result.get("structural_changes", []),
-                                "failed_changes": struct_result.get("failed_changes", []),
-                                "detailed_failure_info": detailed_failure,
-                                "retry_result": fix_result,
-                                "error": "All structural changes failed, retry also failed, no param changes",
-                            })
-
-            # --- Phase 6: 应用参数变更 + 训练验证 (使用新的 run-verify-fix-retry!) ---
-            has_any_change = bool(param_changes) or bool(structural_changes)
-            if not has_any_change:
-                # 区分两种 NO_CHANGES 情况：
-                # (1) 提案本身就无变更 (param_changes={}, structural_changes=[])
-                # (2) 提案有变更但被验证/应用环节清空了
-                had_changes_in_proposal = bool(proposal_result.get("structural_changes", [])) or bool(proposal_result.get("param_changes", {}))
-                reason = "changes_proposed_but_lost_after_validation" if had_changes_in_proposal else "no_changes_in_proposal"
-                print(f"  ⚠ No valid changes extracted (reason: {reason})")
-                # NO_CHANGES → 代码未修改, 下一轮仍可使用当前指标
-                last_retrain_metrics = metrics
-                print(f"  ⚠ Metrics preserved for next iteration (code unchanged)")
-                self.journal.record({
-                    "iteration": i, "status": "NO_CHANGES",
-                    "metrics": metrics, "proposal_result": proposal_result,
-                    "no_changes_reason": reason,
-                    "struct_result_status": struct_result.get("status") if struct_result else None,
-                })
-                continue
-
-            # ── 使用 run-verify-fix-retry 闭环训练验证! ──
-            # 如果有结构修改，训练会使用修改后的模型代码
-            new_train = self._phase_run_verify_fix_retry(
-                iteration=i,
-                param_overrides=param_changes if param_changes else None,
-                phase_name="retrain",
-                structural_changes=structural_changes,
-                struct_result=struct_result,
-                metrics_before=metrics,
-            )
-
-            if new_train["status"] == "SUCCESS":
-                new_metrics = new_train.get("metrics", {})
-                print(f"  → After: {self.adapter.format_metrics_for_llm(new_metrics)}")
-
-                # ★★★ 保存 retrain 指标, 供下一轮迭代跳过 baseline 训练 ★★★
-                last_retrain_metrics = new_metrics
-                last_retrain_result = new_train
-                print(f"  ✓ Metrics saved for next iteration (will skip baseline training)")
-
-                # ── 记录修改因果链到 IterativeMemory ──
-                if structural_changes and struct_result:
-                    self.iter_memory.record_modification(
-                        iteration=i,
-                        structural_changes=structural_changes,
-                        apply_result=struct_result,
-                        metrics_before=metrics,
-                        metrics_after=new_metrics,
-                    )
-
-                # 质量检查
-                guard_decision = self.guard.update(
-                    iteration=i,
-                    metrics=new_metrics,
-                    config=param_changes,
-                )
-
-                self.journal.record({
-                    "iteration": i, "status": "SUCCESS",
-                    "metrics": new_metrics,
-                    "param_changes": param_changes,
-                    "structural_changes": structural_changes,
-                    "structural_result": struct_result,
-                    "explanation": explanation,
-                    "guard_decision": guard_decision,
-                })
-
-                # 执行守卫决策
-                if guard_decision["action"] == "REVERT_TO_BEST":
-                    print(f"  ↩ Reverting to iter {guard_decision.get('best_iteration', '?')}")
-                    best_iter = guard_decision.get('best_iteration', 0)
-                    if structural_changes and struct_result and struct_result["status"] in ("SUCCESS", "PARTIAL_SUCCESS"):
-                        self.struct_applier.rollback_last_changes()
-                        print(f"  ↩ Structural changes also rolled back")
-                        self.iter_memory.record_rollback(
-                            iteration=i,
-                            reason=f"Quality guard reverted to best iter {best_iter}",
-                            rollback_to_iteration=best_iter,
-                        )
-                    self.trainer.run(param_overrides=self.guard.best_config)
-                elif guard_decision["action"] == "SWITCH_STRATEGY":
-                    self.current_strategy = guard_decision.get("strategy", "aggressive")
-                    print(f"  🔄 Strategy → {self.current_strategy}")
-                else:
-                    print(f"  ✓ Guard: {guard_decision['action']}")
-
-            else:
-                # run-verify-fix-retry 已经尝试了所有可能的修复
-                print(f"  ✗ Retrain failed after all self-correction attempts")
-                print(f"     Final error: {new_train.get('error', '')[:100]}")
-                print(f"     Error category: {new_train.get('error_category', 'UNKNOWN')}")
-                
-                # ★★★ retrain 失败 → 清空 last_retrain_metrics, 下一轮需要重新 baseline 训练 ★★★
-                last_retrain_metrics = None
-                last_retrain_result = None
-                print(f"  ⚠ Retrain failed — next iteration will run baseline training")
-                
-                self._consecutive_fail_count += 1
-                self.journal.record({
-                    "iteration": i, "status": "RETRAIN_FAILED_AFTER_ALL_CORRECTIONS",
-                    "metrics": metrics,
-                    "param_changes": param_changes,
-                    "structural_changes": structural_changes,
-                    "error": new_train.get("error", ""),
-                    "error_category": new_train.get("error_category", ""),
-                    "fix_attempts": new_train.get("fix_attempts", 0),
-                })
-                
-                # 回退到 best config
-                if self.guard.best_config:
-                    print(f"  ↩ Falling back to best config")
-                    self.trainer.run(param_overrides=self.guard.best_config)
-
-        # ---- 完成 ----
-        summary = self.guard.get_summary()
-        mem_stats = self.iter_memory.get_summary_stats()
-        result = {
-            "journal": self.journal.records,
-            "best_metrics": summary.get("best_metrics", {}),
-            "best_iteration": summary.get("best_iteration", -1),
-            "total_iterations": self.current_iteration + 1,
-            "termination_reason": "max_iterations_reached",
-            "structural_change_summary": mem_stats,
-            "consecutive_fail_count": self._consecutive_fail_count,
-        }
-        self._print_final_report(result)
-        return result
-
-    # ════════════════════════════════════════
-    # 新增核心方法: 预检 + run-verify-fix-retry 闭环
-    # ════════════════════════════════════════
+        """Run experiments with immutable parent states and measured acceptance."""
+        from .workflow import EvolutionWorkflow
+        return EvolutionWorkflow(self).evolve(max_iterations)
 
     def _phase_preflight_check(self) -> dict:
         """
@@ -721,244 +273,88 @@ class RecSelfEvolveAgent:
         temperature: float = 0.2,
         max_query_rounds: int = 3,
     ) -> Optional[dict]:
-        """
-        纠错阶段的通用 query 模式方法
-        
-        让 LLM 通过按需查询代码来修复 bug, 而不是塞全部源码+截断。
-        工作流程:
-          1. 第一轮: 给 LLM 错误信息 + 代码索引 → LLM 查询出错位置代码
-          2. 后续轮: LLM 继续查询或输出修复方案
-          3. 最终轮: 强制输出修复方案
-        
-        Args:
-            phase1_prompt_template: 第一轮 prompt 模板 (含 {_error_type} 等占位符)
-            phase2_prompt_template: 第二轮 prompt 模板
-            final_prompt_template: 最终轮 prompt 模板
-            phase1_prompt_kwargs: 第一轮 prompt 的格式化参数
-            phase2_extra_kwargs: 第二轮额外参数 (如 {_error_type})
-            final_extra_kwargs: 最终轮额外参数
-            system_prompt: system message 内容
-            temperature: LLM 温度
-            max_query_rounds: 最大查询轮数
-        
-        Returns:
-            Dict: 修复方案 (与 _parse_proposal_response 格式一致)
-            None: 查询失败或无法解析
-        """
-        if system_prompt is None:
-            system_prompt = (
-                "你是一位 Python 代码调试专家。"
-                "你可以通过代码查询工具按需获取源码详情, 然后基于精确的代码提出修复方案。"
-                "⚠ 重要: 如果你想修改代码, 请先查询要修改的代码, "
-                "确保 SEARCH/REPLACE 的 search 文本与源码完全匹配!"
-            )
-        
-        if phase2_extra_kwargs is None:
-            phase2_extra_kwargs = {}
-        if final_extra_kwargs is None:
-            final_extra_kwargs = {}
-        
-        # ── 累积查询结果 ──
-        all_queried_code = ""
-        observation_summary = ""
-        reasoning_summary = ""
-        analysis_direction = ""
-        query_results_this_round = ""
-        
-        for round_idx in range(max_query_rounds):
-            print(f"  🔍 [Fix Query Round {round_idx + 1}/{max_query_rounds}]")
-            
-            # ── 构建当前轮的 prompt ──
-            if round_idx == 0:
-                # 第一轮: 使用 phase1 prompt
-                kwargs = dict(phase1_prompt_kwargs)
-                kwargs["queried_code"] = kwargs.get("queried_code", 
-                    "(暂无 — 这是第一轮, 请提出你想查询的代码)")
-                prompt = phase1_prompt_template.format(**kwargs)
-            else:
-                # 后续轮: 使用 phase2 prompt
-                kwargs = {
-                    "query_results": query_results_this_round,
-                    "previous_observation": observation_summary,
-                    "previous_analysis_direction": analysis_direction or "待确认",
-                }
-                kwargs.update(phase2_extra_kwargs)
-                prompt = phase2_prompt_template.format(**kwargs)
-            
-            # ── 添加回滚黑名单 ──
-            rollback_warning = self.iter_memory.build_rollback_aware_context()
-            if rollback_warning:
-                prompt += rollback_warning
-            
-            # ── 调用 LLM ──
-            response = self.llm.chat(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=temperature,
-                max_tokens=self.config.llm_max_tokens,
-            )
-            
-            if response is None:
-                print(f"     ✗ [Fix Query] LLM 调用失败 at round {round_idx + 1}")
-                if round_idx == 0:
-                    return None  # 第一轮就失败 → 直接返回
-                break
-            
-            # ── 解析 LLM 回复 ──
-            parsed = self._parse_query_response(response)
-            
-            if parsed is None:
-                # 解析失败 → 尝试直接作为提案解析
-                proposal = self._parse_proposal_response(response)
-                if proposal:
-                    print(f"     ✓ [Fix Query] Parsed as proposal directly at round {round_idx + 1}")
-                    return proposal
-                print(f"     ✗ [Fix Query] Response parse failed at round {round_idx + 1}")
-                if round_idx == 0:
-                    return None
-                break
-            
-            phase = parsed.get("phase", "")
-            
-            # ── 记录观察和分析 ──
-            observation_summary = parsed.get("observation", observation_summary)
-            reasoning_summary = parsed.get("reasoning", reasoning_summary)
-            analysis_direction = parsed.get("analysis_direction", "")
-            
-            if phase == "proposal":
-                # ── LLM 已经做出修复提案! ──
-                print(f"     ✓ [Fix Query] LLM produced fix proposal after {round_idx + 1} round(s)")
-                print(f"       Diagnosis: {reasoning_summary[:120]}")
-                return {
-                    "structural_changes": parsed.get("structural_changes", []),
-                    "param_changes": parsed.get("param_changes", {}),
-                    "explanation": parsed.get("rationale", "") or parsed.get("message", "") or reasoning_summary,
-                    "analysis": observation_summary + "\n" + reasoning_summary,
-                    "_query_mode_used": True,
-                    "_query_rounds": round_idx + 1,
-                    "_queried_code_chars": len(all_queried_code),
-                    "_raw_response": response,  # 保留原始 LLM 响应, 用于回退解析
-                }
-            
-            elif phase == "query":
-                # ── LLM 提出查询请求 ──
-                queries = parsed.get("queries", [])
-                if not queries:
-                    print(f"     ⚠ No queries in response, forcing next round")
-                    continue
-                
-                print(f"     🔎 LLM queries: {len(queries)} requests")
-                # ── 兼容 LLM 输出的简化格式: strings → dicts ──
-                # LLM 有时会输出 queries 为纯字符串列表 (如 ["SASRec.__init__"]),
-                # 而不是结构化的 [{"action": "search_function", "args": {"name": "SASRec.__init__}}]
-                normalized_queries = []
-                for q in queries:
-                    if isinstance(q, str):
-                        # ── 清洗 LLM 格式污染 ──
-                        # LLM 有时将 SEARCH/REPLACE edit 格式与查询格式混淆,
-                        # 输出 "SEARCH: class SASRec" 或 "SEARCH: SASRec.__init__" 等
-                        import re as regex_module
-                        cleaned_q = q.strip()
-                        # 移除 "SEARCH:" / "REPLACE:" / "class " / "def " 等前缀
-                        cleaned_q = regex_module.sub(
-                            r'^\s*(SEARCH|REPLACE)\s*:\s*(class\s+|def\s+)?', '',
-                            cleaned_q, flags=regex_module.IGNORECASE
-                        ).strip()
-                        # 移除包裹的引号
-                        cleaned_q = cleaned_q.strip('"\'`<>')
-                        # 自动将字符串转为 search_function 查询
-                        normalized_queries.append({"action": "search_function", "args": {"name": cleaned_q}})
-                        print(f"       → search_function(name={cleaned_q})  [auto-converted from string{' (cleaned from: '+q+')' if cleaned_q != q else ''}]")
-                    elif isinstance(q, dict):
-                        action = q.get("action", "?")
-                        args = q.get("args", {})
-                        print(f"       → {action}({args})")
-                        normalized_queries.append(q)
-                    else:
-                        print(f"       ⚠ Skipping invalid query item: {type(q)} = {q}")
-                queries = normalized_queries
-                if not queries:
-                    print(f"     ⚠ No valid queries after normalization, forcing next round")
-                    continue
-                
-                # ── 执行查询 ──
-                query_results_this_round = self._code_query_tool.execute_queries(queries)
-                
-                # 限制单次查询结果大小
-                max_chars = self.config.code_query_max_chars_per_result
-                if len(query_results_this_round) > max_chars:
-                    query_results_this_round = query_results_this_round[:max_chars] + \
-                        f"\n\n⚠ 查询结果超过 {max_chars} 字符, 已截断。如需更多细节, 请使用 get_region 获取具体行范围。"
-                
-                all_queried_code += "\n\n" + query_results_this_round
-                
-                # 刷新缓存 (源码可能已被修改)
-                self._code_query_tool.refresh_cache()
-                
-                print(f"       Results: {len(query_results_this_round)} chars returned")
-            
-            else:
-                # 未知 phase → 尝试作为提案解析
-                print(f"     ⚠ Unknown phase '{phase}' in fix query response")
-                proposal = self._parse_proposal_response(response)
-                if proposal:
-                    return proposal
-                if round_idx == 0:
-                    return None
-                break
-        
-        # ── 查询轮数用尽 → 强制输出修复方案 ──
-        print(f"  📢 [Fix Query] Max rounds reached, forcing final proposal")
-        kwargs = {
-            "all_queried_code": all_queried_code,
-            "observation_summary": observation_summary,
-            "reasoning_summary": reasoning_summary,
-            "current_hidden_size": self.adapter.base_args.get("hidden_size", 64),
-        }
-        kwargs.update(final_extra_kwargs)
-        final_prompt = final_prompt_template.format(**kwargs)
-        
-        # 添加回滚黑名单
-        rollback_warning = self.iter_memory.build_rollback_aware_context()
-        if rollback_warning:
-            final_prompt += rollback_warning
-        
-        response = self.llm.chat(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": final_prompt},
-            ],
-            temperature=temperature,
-            max_tokens=self.config.llm_max_tokens,
+        """Run a query task with stable instructions and bounded exact evidence."""
+        from .query_context import QueryContext
+
+        system_prompt = system_prompt or (
+            "你是一位 Python 代码调试专家。依据真实错误和精确源码提出修复；"
+            "SEARCH/REPLACE 的 search 必须来自当前保留的源码证据。"
         )
-        
-        if response is None:
-            return None
-        
-        # 尝试解析为提案
-        proposal = self._parse_proposal_response(response)
-        if proposal:
-            proposal["_query_mode_used"] = True
-            proposal["_query_rounds"] = max_query_rounds
-            proposal["_queried_code_chars"] = len(all_queried_code)
-            return proposal
-        
-        # 尝试从 query 格式中提取 proposal
-        parsed = self._parse_query_response(response)
-        if parsed and parsed.get("phase") == "proposal":
-            return {
-                "structural_changes": parsed.get("structural_changes", []),
-                "param_changes": parsed.get("param_changes", {}),
-                "explanation": parsed.get("rationale", ""),
-                "analysis": observation_summary + "\n" + reasoning_summary,
-                "_query_mode_used": True,
-                "_query_rounds": max_query_rounds,
-                "_queried_code_chars": len(all_queried_code),
-            }
-        
-        return None
+        phase2_extra_kwargs = phase2_extra_kwargs or {}
+        final_extra_kwargs = final_extra_kwargs or {}
+        context = QueryContext(self.config)
+        kwargs = dict(phase1_prompt_kwargs)
+        kwargs["queried_code"] = "精确源码见本次请求下方的已保留证据。"
+        fixed_request = phase1_prompt_template.format(**kwargs)
+        fixed_request += "\n\n## 当前实际配置\n" + json.dumps(
+            self.adapter.base_args, ensure_ascii=False, default=str
+        )
+        rollback = self.iter_memory.build_rollback_aware_context()
+        if rollback and rollback not in fixed_request:
+            fixed_request += "\n" + rollback
+        fixed_request += (
+            "\n\n## 提案边界\n如果证据不足或问题无法在当前任务修复，"
+            "返回 phase=proposal、not_fixable=true、diagnosis_tags 和具体 explanation；"
+            "不要猜测代码或强行提出修改。not_fixable 是布尔值，diagnosis_tags 是字符串数组。"
+        )
+        observation = reasoning = direction = ""
+        max_query_rounds = max(1, int(max_query_rounds))
+        for round_idx in range(max_query_rounds + 1):
+            final_round = round_idx == max_query_rounds
+
+            def build_prompt(evidence):
+                if final_round:
+                    values = dict(final_extra_kwargs)
+                    values.update(
+                        all_queried_code=evidence, observation_summary=observation,
+                        reasoning_summary=reasoning,
+                        current_hidden_size=self.adapter.base_args.get("hidden_size", 64),
+                    )
+                    stage = final_prompt_template.format(**values)
+                elif round_idx:
+                    values = dict(phase2_extra_kwargs)
+                    values.update(query_results=evidence, previous_observation=observation,
+                                  previous_analysis_direction=direction or "待确认")
+                    stage = phase2_prompt_template.format(**values)
+                else:
+                    stage = "## 已保留的查询证据\n" + evidence
+                return fixed_request + "\n\n" + stage
+
+            prompt = context.fit_prompt(system_prompt, build_prompt)
+            if prompt is None:
+                return context.unavailable("任务说明、错误和配置已超过上下文预算，请缩小任务或增加上下文窗口。")
+            response = self.llm.chat(
+                messages=[{"role": "system", "content": system_prompt},
+                          {"role": "user", "content": prompt}],
+                temperature=temperature, max_tokens=self.config.llm_max_tokens,
+            )
+            if not response:
+                return None
+            try:
+                parsed = self._parse_query_response(response)
+            except (TypeError, ValueError, AttributeError):
+                parsed = None
+            if not isinstance(parsed, dict):
+                context.feedback = "响应不是有效 JSON 对象，请按完整查询或提案结构重新输出。"
+                continue
+            observation = str(parsed.get("observation", observation))[:1500]
+            reasoning = str(parsed.get("reasoning", reasoning))[:1500]
+            direction = str(parsed.get("analysis_direction", direction))[:1000]
+            if parsed.get("phase") == "proposal":
+                # Use one parser so validation and diagnostic metadata survive every path.
+                proposal = self._parse_proposal_response(json.dumps(parsed, ensure_ascii=False))
+                if proposal is not None:
+                    proposal.update(
+                        _query_mode_used=True, _query_rounds=round_idx + 1,
+                        _queried_code_chars=context._evidence_chars(), _raw_response=response,
+                    )
+                    return proposal
+                context.feedback = "提案字段无效，请修正类型后重新输出。"
+            elif parsed.get("phase") == "query" and not final_round:
+                context.execute(self._code_query_tool, parsed.get("queries"))
+            else:
+                context.feedback = "请输出 phase=query 或 phase=proposal 的有效对象。"
+        return context.unavailable("查询轮数已耗尽，未收到可验证的提案；保留当前代码和配置。")
 
     def _preflight_fix_and_retry(self, preflight_result: dict, iteration: int) -> Optional[dict]:
         """
@@ -1119,376 +515,14 @@ class RecSelfEvolveAgent:
         return None
 
     def _phase_run_verify_fix_retry(
-        self,
-        iteration: int,
-        param_overrides: Optional[dict] = None,
-        phase_name: str = "baseline",
-        structural_changes: list = None,
-        struct_result: dict = None,
-        metrics_before: dict = None,
+        self, iteration: int, param_overrides: Optional[dict] = None,
+        phase_name: str = "baseline", structural_changes: list = None,
+        struct_result: dict = None, metrics_before: dict = None,
     ) -> dict:
-        """
-        ════════════════════════════════════════════════════════
-        核心: 运行 → 验证 → 修复 → 重试 自纠错内循环
-        ════════════════════════════════════════════════════════
-        
-        这是最关键的改进! 对应你说的:
-        "每次运行结束不是先判断运行是否成功，从终端获取错误信息，
-         如果错误的话，就修改代码，运行，不应该是这样吗"
-        
-        工作流程 (统一诊断+修复模式, 不再按错误类型硬分支):
-        1. 运行训练
-        2. 立即检查是否成功
-        3. 如果失败 → 从终端输出提取错误信息
-        4. 让 LLM 直接诊断根因并给出复合修复方案
-           - LLM 可以同时建议修源码 + 调参数 (不再强制归入单一分类)
-           - 例如 NaN Loss: LLM 判断是代码bug(如log(0)) → 修源码
-                           或参数问题(lr过大) → 调参数
-                           或两者都有 → 同时修源码+调参数
-        5. 应用 LLM 给出的修复方案 (structural_changes + param_changes)
-        6. 重新训练验证
-        7. 重复 4-6, 最多 max_rounds 次 (连续失败时自动升级策略)
-        8. 全部失败 → 回退并返回最终错误
-        
-        Args:
-            iteration: 当前迭代轮次
-            param_overrides: 参数覆盖 (可选)
-            phase_name: 阶段名称 (baseline/retrain, 用于日志)
-            structural_changes: 结构修改 (仅用于 retrain 阶段)
-            struct_result: 结构修改结果 (仅用于 retrain 阶段)
-            metrics_before: 修改前指标 (仅用于 retrain 阶段)
-            
-        Returns:
-            Dict: 最终的训练结果 (可能成功, 也可能失败)
-                  如果成功, 格式与 trainer.run() 一致
-                  如果失败, 包含 fix_attempts 字段记录自纠错尝试次数
-        """
-        max_rounds = self._max_code_fix_rounds
-        
-        # ── 第一次运行 ──
-        print(f"  🔄 Running {phase_name} training...")
-        train_result = self.trainer.run(param_overrides=param_overrides)
-        
-        if train_result["status"] == "SUCCESS":
-            print(f"  ✓ {phase_name} training SUCCESS")
-            return train_result
-        
-        # ── 训练失败 → 进入统一自纠错内循环! ──
-        print(f"\n  ╔══════════════════════════════════════╗")
-        print(f"  ║  🔁 进入自纠错内循环                  ║")
-        print(f"  ║  统一诊断 → 复合修复 → 重试           ║")
-        print(f"  ║  最多 {max_rounds} 轮自纠错              ║")
-        print(f"  ╚══════════════════════════════════════╝")
-        
-        fixable = train_result.get("fixable", True)
-        print(f"  是否可修复: {fixable}")
-        print(f"  错误摘要: {train_result.get('error', '')[:150]}")
-        
-        # 如果 traceback 里有文件信息, 打印出来
-        tb_details = train_result.get("traceback_details", {})
-        if tb_details.get("files"):
-            print(f"  Traceback 涉及的文件:")
-            for f, l in zip(tb_details.get("files", []), tb_details.get("line_numbers", [])):
-                print(f"    → {f} @ line {l}")
-        if tb_details.get("offending_code_snippets"):
-            print(f"  出错代码:")
-            for snippet in tb_details.get("offending_code_snippets", []):
-                print(f"    {snippet[:200]}")
-        
-        if not fixable:
-            # 不可修复 → 直接返回失败结果
-            print(f"  ⏭ 错误不可自动修复, 跳过自纠错")
-            train_result["fix_attempts"] = 0
-            return train_result
-        
-        # ── 统一自纠错内循环 ──
-        # 不再按 CODE_ERROR / CONFIG_ERROR / DATA_ERROR 分支!
-        # 每轮都让 LLM 诊断根因并给出复合修复方案 (可以同时修源码+调参数)
-        # 策略适应仍然保留, 但基于连续失败次数而非错误分类
-        consecutive_fix_failures = 0  # 连续修复失败计数
-        last_fix_action = None        # 上次的修复 action
-        diagnosis_tags = ["unknown"]  # 初始化诊断标签 (用于循环结束后记录)
-
-        for round_idx in range(1, max_rounds + 1):
-            print(f"\n  ── 自纠错第 {round_idx}/{max_rounds} 轮 ──")
-
-            # ── 策略适应: 连续失败时切换修复方式 ──
-            # 注意: 这些策略不再依赖 error_category 判断,
-            # 因为连续失败本身就说明当前方法不够用
-            if consecutive_fix_failures >= 3:
-                print(f"  🔄 策略适应: 连续 {consecutive_fix_failures} 轮失败 → 尝试 replace_class 策略")
-                fix_result = self._fix_code_error_with_class_replacement(
-                    iteration=iteration,
-                    train_error=train_result,
-                    phase_name=phase_name,
-                    round_idx=round_idx,
-                    param_overrides=param_overrides,
-                )
-                if fix_result["action"] in ("code_fixed_and_retrained", "code_fixed_but_retrain_failed"):
-                    consecutive_fix_failures = 0  # 成功 → 清零
-                    if fix_result["action"] == "code_fixed_and_retrained":
-                        print(f"  ✓✓ 策略切换成功! 用 replace_class 方式修复!")
-                        fix_result["fix_attempts"] = round_idx
-                        return fix_result
-                    train_result = fix_result
-                    continue
-                else:
-                    consecutive_fix_failures += 1
-                    print(f"  ✗ replace_class 策略也失败")
-                    # 继续下一轮, 但会尝试更激进的策略
-
-            if consecutive_fix_failures >= 5:
-                print(f"  🔄 策略适应: 连续 {consecutive_fix_failures} 轮都失败 → 尝试整文件重写策略")
-                fix_result = self._fix_code_error_whole_file(
-                    iteration=iteration,
-                    train_error=train_result,
-                    phase_name=phase_name,
-                    round_idx=round_idx,
-                    param_overrides=param_overrides,
-                )
-                if fix_result["action"] in ("code_fixed_and_retrained", "code_fixed_but_retrain_failed"):
-                    consecutive_fix_failures = 0
-                    if fix_result["action"] == "code_fixed_and_retrained":
-                        print(f"  ✓✓ 整文件重写策略成功!")
-                        fix_result["fix_attempts"] = round_idx
-                        return fix_result
-                    train_result = fix_result
-                    continue
-                else:
-                    consecutive_fix_failures += 1
-
-            # ══════════════════════════════════════════════════════
-            # 统一诊断+修复: 让 LLM 直接诊断根因并给出复合修复方案
-            # ══════════════════════════════════════════════════════
-            print(f"  🧠 LLM 诊断错误根因并给出修复方案...")
-
-            fix_proposal = self._diagnose_and_propose_fix_with_llm(train_result)
-            
-            # ── 如果 LLM 判断为不可修复 → 直接退出 ──
-            if fix_proposal.get("not_fixable"):
-                print(f"  ⏭ LLM 判断为不可修复: {fix_proposal.get('explanation', '')[:150]}")
-                train_result["fix_attempts"] = round_idx
-                return train_result
-            
-            # ── 如果诊断回退到 _fallback_to_code_fix → 用传统 _fix_code_error 重新修复 ──
-            if fix_proposal.get("_fallback_to_code_fix"):
-                print(f"  🔧 诊断回退: 使用传统 _fix_code_error 修复流程")
-                fix_result = self._fix_code_error(
-                    iteration=iteration,
-                    train_error=train_result,
-                    phase_name=phase_name,
-                    round_idx=round_idx,
-                    param_overrides=param_overrides,
-                )
-                
-                # 跟踪连续失败
-                if fix_result["action"] == "code_fix_failed":
-                    if last_fix_action == "code_fix_failed":
-                        consecutive_fix_failures += 1
-                    else:
-                        consecutive_fix_failures = 1
-                elif fix_result["action"] in ("code_fixed_and_retrained", "code_fixed_but_retrain_failed"):
-                    consecutive_fix_failures = 0
-                last_fix_action = fix_result["action"]
-                
-                if fix_result["action"] == "code_fixed_and_retrained":
-                    print(f"  ✓✓ 自纠错成功! 代码bug修复 + 重训通过!")
-                    fix_result["fix_attempts"] = round_idx
-                    return fix_result
-                elif fix_result["action"] == "code_fixed_but_retrain_failed":
-                    print(f"  ✓ 代码bug已修复, 但重训仍失败")
-                    train_result = fix_result
-                    continue
-                elif fix_result["action"] == "code_fix_failed":
-                    print(f"  ✗ 代码修复失败 (连续失败 {consecutive_fix_failures} 次)")
-                    continue
-                elif fix_result["action"] == "skip":
-                    print(f"  ⏭ 无法修复此错误")
-                    train_result["fix_attempts"] = round_idx
-                    return train_result
-                else:
-                    # 其他未知 action → 继续下一轮
-                    print(f"  ? 未知修复结果: {fix_result.get('action', 'unknown')}")
-                    continue
-            
-            # ── 正常流程: 应用 LLM 给出的复合修复方案 ──
-            structural_fixes = fix_proposal.get("structural_changes", [])
-            param_fixes = fix_proposal.get("param_changes", {})
-            fix_explanation = fix_proposal.get("explanation", "")
-            diagnosis_tags = fix_proposal.get("diagnosis_tags", [])
-            
-            print(f"     💡 诊断: {fix_explanation[:200]}")
-            if diagnosis_tags:
-                print(f"     🏷️ 根因标签: {', '.join(diagnosis_tags)}")
-            if structural_fixes:
-                print(f"     🏗️ 源码修复: {len(structural_fixes)} 处修改")
-                for sc in structural_fixes:
-                    print(f"       → [{sc.get('target_file', '?')}] "
-                          f"{sc.get('target_class_or_function', '?')}: "
-                          f"{sc.get('description', '?')[:60]}")
-            if param_fixes:
-                print(f"     🔧 参数修复: {json.dumps(param_fixes, ensure_ascii=False)[:200]}")
-            
-            if not structural_fixes and not param_fixes:
-                print(f"     ⚠ LLM 没有给出任何修复方案")
-                consecutive_fix_failures += 1
-                continue
-            
-            # ── 应用源码修复 ──
-            apply_diagnostics = []
-            structural_applied = False
-            
-            if structural_fixes:
-                apply_result = self.struct_applier.apply_structural_changes(structural_fixes)
-                
-                # 收集诊断信息
-                for applied_entry in apply_result.get("applied_changes", []):
-                    diag = applied_entry.get("result", {}).get("diagnostics", {})
-                    if diag:
-                        apply_diagnostics.append(diag)
-                for failed_entry in apply_result.get("failed_changes", []):
-                    diag = failed_entry.get("error", "")
-                    apply_diagnostics.append({"failure": diag})
-                
-                if apply_result["status"] == "ROLLBACK":
-                    rollback_reason = apply_result.get("rollback_reason", "")
-                    validation_errors = apply_result.get("validation_results", {}).get("errors", [])
-                    
-                    detailed_reason = f"Fix round {round_idx} rolled back: {rollback_reason}"
-                    if apply_diagnostics:
-                        diag_summary = " | ".join([
-                            f"{d.get('target_name', '?')}: method={d.get('replacement_method', '?')}, "
-                            f"reason={d.get('failure_reason', d.get('failure', '?'))}"
-                            for d in apply_diagnostics[:3]
-                        ])
-                        detailed_reason += f" | Diagnostics: {diag_summary}"
-                    if validation_errors:
-                        detailed_reason += f" | Validation errors: {'; '.join(validation_errors)}"
-                    
-                    print(f"     ↩ 源码修复被回滚: {rollback_reason}")
-                    self.iter_memory.record_rollback(
-                        iteration=iteration,
-                        reason=detailed_reason,
-                    )
-                    # 回滚不算完全失败 — 如果有参数修复可以继续
-                    if not param_fixes:
-                        consecutive_fix_failures += 1
-                        continue
-                    
-                elif apply_result["status"] in ("SUCCESS", "PARTIAL_SUCCESS"):
-                    print(f"     ✓ 源码修复已应用!")
-                    structural_applied = True
-                    self.iter_memory.record_modification(
-                        iteration=iteration,
-                        structural_changes=structural_fixes,
-                        apply_result=apply_result,
-                        metrics_before=None,
-                        metrics_after=None,
-                        note=f"Unified fix round {round_idx} for {phase_name}",
-                    )
-                    
-                elif apply_result["status"] == "ALL_FAILED":
-                    print(f"     ✗ 所有源码修复都失败")
-                    if not param_fixes:
-                        consecutive_fix_failures += 1
-                        continue
-            
-            # ── 合并参数修复 ──
-            combined_params = {}
-            if param_overrides:
-                combined_params.update(param_overrides)
-            if param_fixes:
-                validated_fixes = self._validate_param_changes(param_fixes)
-                if validated_fixes:
-                    print(f"     ✓ 参数修复已验证: {json.dumps(validated_fixes, ensure_ascii=False)[:200]}")
-                    combined_params.update(validated_fixes)
-                else:
-                    print(f"     ⚠ 参数修复验证失败, 仅使用原有参数覆盖")
-            
-            # ── 重新训练验证 ──
-            print(f"     🔄 修复后重新训练验证...")
-            
-            retrain_result = self.trainer.run(
-                param_overrides=combined_params if combined_params else None,
-            )
-            
-            if retrain_result["status"] == "SUCCESS":
-                # 修复成功!
-                print(f"  ✓✓ 自纠错成功! 修复 + 重训通过!")
-                retrain_result["fix_attempts"] = round_idx
-                retrain_result["fix_explanation"] = fix_explanation
-                retrain_result["diagnosis_tags"] = diagnosis_tags
-                if structural_fixes:
-                    retrain_result["structural_fixes"] = structural_fixes
-                if param_fixes:
-                    retrain_result["param_fixes"] = param_fixes
-                
-                self.journal.record({
-                    "iteration": iteration,
-                    "status": f"UNIFIED_FIX_SUCCESS_{phase_name}",
-                    "self_correction_round": round_idx,
-                    "fix_explanation": fix_explanation,
-                    "diagnosis_tags": diagnosis_tags,
-                    "structural_fixes_summary": json.dumps(structural_fixes, ensure_ascii=False) if structural_fixes else "",
-                    "param_fixes_summary": json.dumps(param_fixes, ensure_ascii=False) if param_fixes else "",
-                    "retrain_metrics": retrain_result.get("metrics", {}),
-                })
-                
-                return retrain_result
-            
-            else:
-                # 修复后训练仍然失败 → 用新错误信息继续自纠错
-                print(f"     ✗ 修复后重训仍失败: {retrain_result.get('error', '')[:100]}")
-                
-                # 跟踪连续失败
-                consecutive_fix_failures += 1
-                last_fix_action = "fix_but_retrain_failed"
-                
-                # 如果源码修复已应用但重训失败 → 需要回滚源码修改吗?
-                # 不回滚! 下一轮 LLM 会基于新错误信息重新诊断
-                # 只有在所有轮次都失败后才回滚 (见下面的结束处理)
-                
-                self.journal.record({
-                    "iteration": iteration,
-                    "status": f"UNIFIED_FIX_BUT_RETRAIN_FAILED_{phase_name}",
-                    "self_correction_round": round_idx,
-                    "fix_explanation": fix_explanation,
-                    "diagnosis_tags": diagnosis_tags,
-                    "retrain_error": retrain_result.get("error", ""),
-                })
-                
-                train_result = retrain_result
-                continue
-        
-        # ── 所有自纠错轮次都失败了 ──
-        print(f"\n  ✗ 自纠错内循环: 所有 {max_rounds} 轮均失败")
-        train_result["fix_attempts"] = max_rounds
-        
-        # 如果是 retrain 阶段, 回滚结构修改
-        if phase_name == "retrain" and structural_changes and \
-           struct_result and struct_result["status"] in ("SUCCESS", "PARTIAL_SUCCESS"):
-            print(f"  ↩ 回滚结构修改")
-            self.struct_applier.rollback_last_changes()
-            self.iter_memory.record_rollback(
-                iteration=iteration,
-                reason=f"All {max_rounds} self-correction rounds failed in retrain",
-            )
-        
-        # 用诊断标签代替单一的 error_category 来记录最终状态
-        final_tags = diagnosis_tags if diagnosis_tags else ["unknown"]
-        self.journal.record({
-            "iteration": iteration,
-            "status": f"RUN_VERIFY_FIX_RETRY_ALL_FAILED_{phase_name}",
-            "max_rounds": max_rounds,
-            "final_diagnosis_tags": final_tags,
-            "final_error": train_result.get("error", "")[:500],
-        })
-        
-        return train_result
-
-    # ════════════════════════════════════════
-    # 错误修复子方法 (按错误类型分类)
-    # ════════════════════════════════════════
+        """Repair a failed run transactionally, preserving effective parameters."""
+        from .repair import run_repair_loop
+        return run_repair_loop(self, iteration, param_overrides, phase_name,
+                               structural_changes, struct_result, metrics_before)
 
     def _fix_code_error(self, iteration: int, train_error: dict, 
                         phase_name: str, round_idx: int,
@@ -2122,7 +1156,7 @@ class RecSelfEvolveAgent:
         error_msg = train_error.get("error", "")
         
         # 构建项目配置
-        project_config = json.dumps(self.adapter.base_args, indent=2, ensure_ascii=False)
+        project_config = json.dumps(train_result.get("effective_config", self.adapter.base_args), indent=2, ensure_ascii=False)
         train_cmd = self.adapter.build_train_command()
         
         prompt = TRAIN_DIAGNOSIS_PROMPT.format(
@@ -2219,234 +1253,108 @@ class RecSelfEvolveAgent:
         return self.trainer.run()
 
     def _phase_surprise_analysis(self, metrics: dict) -> Optional[dict]:
-        """
-        惊喜评估 + 错误案例分析
-        
-        这个阶段在每次训练完成后执行:
-        1. 加载最新训练的模型 checkpoint
-        2. 在训练子集、整体测试集、惊喜子集上评估
-        3. 提取推理错误的案例并转化为文本
-        4. LLM 分析错误案例，推理出模型瓶颈
-        5. 返回完整的分析结果
-        
-        Returns:
-            Dict containing evaluation_report, case_analysis, wrong_text_cases
-            如果无法执行 (如 GPU 不可用)，返回 None
-        """
-        import sys
-        import importlib
-        
-        logger.info("Starting surprise analysis phase...")
-        
+        """Infer on this run's train/validation data in a disposable subprocess."""
+        from pathlib import Path
+        import uuid
+
+        run = getattr(self, "_current_train_result", {})
+        checkpoint = run.get("checkpoint_path")
+        if (run.get("status") != "SUCCESS" or not checkpoint
+                or not os.path.isfile(checkpoint) or os.path.getsize(checkpoint) == 0
+                or not run.get("run_id") or not run.get("log_path") or not run.get("cwd")):
+            logger.info("Skipping case analysis: no verified current-run checkpoint/metadata")
+            return None
+        if run.get("evaluation_split") not in (None, "validation", "val", "valid"):
+            logger.info("Skipping case analysis: held-out results cannot guide evolution")
+            return None
+
+        analysis_dir = Path(run["log_path"]).resolve().parent / ("analysis_" + uuid.uuid4().hex)
         try:
-            # 动态导入推荐模型项目中的模块
-            project_root = self.config.project_root
-            sys.path.insert(0, project_root)
-            
-            # 添加子模块路径
-            extractor_path = os.path.join(project_root, 'error_case_extractor.py')
-            surprise_eval_path = os.path.join(project_root, 'surprise_eval.py')
-            
-            if not os.path.exists(extractor_path) or not os.path.exists(surprise_eval_path):
-                logger.warning("Surprise analysis modules not found in project root, skipping")
+            analysis_dir.mkdir(parents=True, exist_ok=False)
+            cwd = Path(run["cwd"]).resolve()
+            effective = dict(run["effective_config"])
+            request_path = analysis_dir / "request.json"
+            result_path = analysis_dir / "inference.json"
+            log_path = analysis_dir / "output.log"
+            subset_candidates = [
+                Path(self.config.log_dir) / f"surprise_validation_subset_{effective['data_name']}.json",
+                cwd / "analysis_output" / f"surprise_validation_subset_{effective['data_name']}.json",
+            ]
+            subset = next((str(path.resolve()) for path in subset_candidates if path.is_file()), None)
+            payload = {
+                "run_id": run["run_id"], "cwd": str(cwd),
+                "effective_config": effective,
+                "execution_env": run.get("execution_env", {}),
+                "checkpoint_path": str(Path(checkpoint).resolve()),
+                "item_text_map": self.item_text_map, "surprise_subset_path": subset,
+                "options": {
+                    "num_train_subset": self.config.num_train_subset,
+                    "surprise_eval_topk": self.config.surprise_eval_topk,
+                    "num_wrong_case_samples": self.config.num_wrong_case_samples,
+                },
+            }
+            request_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+            env = self.trainer._build_env()
+            env.update(run.get("execution_env", {}))
+            env["CUDA_VISIBLE_DEVICES"] = str(
+                run.get("execution_env", {}).get("CUDA_VISIBLE_DEVICES", effective.get("gpu_id", "0")))
+            env["AGENT_RUN_ID"] = run["run_id"]
+            command = run.get("command") or []
+            interpreter = command[0] if command else getattr(self.adapter, "python_executable", sys.executable)
+            worker = Path(__file__).resolve().with_name("validation_analysis.py")
+            _, returncode = self.trainer._run_with_streaming(
+                [interpreter, "-u", str(worker), str(request_path), str(result_path)],
+                timeout=min(self.trainer.timeout, 600),
+                cwd=str(cwd), env=env, log_path=log_path,
+            )
+            if returncode != 0 or not result_path.is_file():
+                logger.warning("Validation analysis failed; evidence: %s", analysis_dir)
                 return None
-            
-            # 导入模块 (动态)
-            import importlib.util
-            
-            # 导入 error_case_extractor
-            spec_extract = importlib.util.spec_from_file_location("error_case_extractor", extractor_path)
-            mod_extract = importlib.util.module_from_spec(spec_extract)
-            spec_extract.loader.exec_module(mod_extract)
-            
-            # 导入 surprise_eval
-            spec_eval = importlib.util.spec_from_file_location("surprise_eval", surprise_eval_path)
-            mod_eval = importlib.util.module_from_spec(spec_eval)
-            spec_eval.loader.exec_module(mod_eval)
-            
-            # 导入 utils (也需要从 project_root)
-            utils_path = os.path.join(project_root, 'utils.py')
-            if os.path.exists(utils_path):
-                spec_utils = importlib.util.spec_from_file_location("utils", utils_path)
-                mod_utils = importlib.util.module_from_spec(spec_utils)
-                spec_utils.loader.exec_module(mod_utils)
-            
-            # 导入 models
-            models_path = os.path.join(project_root, 'models.py')
-            if os.path.exists(models_path):
-                spec_models = importlib.util.spec_from_file_location("models", models_path)
-                mod_models = importlib.util.module_from_spec(spec_models)
-                # 需要先导入 modules
-                modules_path = os.path.join(project_root, 'modules.py')
-                if os.path.exists(modules_path):
-                    spec_modules = importlib.util.spec_from_file_location("modules", modules_path)
-                    mod_modules = importlib.util.module_from_spec(spec_modules)
-                    spec_modules.loader.exec_module(mod_modules)
-                    sys.modules['modules'] = mod_modules
-                spec_models.loader.exec_module(mod_models)
-            
-            # --- 加载模型和数据 ---
-            # 构建 args
-            import argparse
-            args = argparse.Namespace(**self.adapter.base_args)
-            args.data_dir = os.path.join(project_root, 'data') + '/'
-            args.no_cuda = False
-            
-            # 加载用户序列数据
-            data_file = args.data_dir + args.data_name
-            train_data, max_item_train, _ = mod_utils.get_user_seqs(data_file + "_train.txt")
-            valid_data, max_item_val, _ = mod_utils.get_user_seqs(data_file + "_val.txt")
-            test_data, max_item_test, _ = mod_utils.get_user_seqs(data_file + "_test.txt")
-            max_item = max(max_item_train, max_item_val, max_item_test)
-            args.item_size = max_item + 2
-            
-            # 构建评分矩阵
-            train_matrix = mod_utils.generate_rating_matrix(train_data, args.item_size)
-            valid_matrix = mod_utils.generate_rating_matrix(valid_data, args.item_size)
-            test_matrix = mod_utils.generate_rating_matrix(test_data, args.item_size)
-            
-            # 加载模型
-            import torch
-            model = mod_models.SASRec(args=args)
-            checkpoint_path = self._find_latest_checkpoint(project_root)
-            if checkpoint_path:
-                model.load_state_dict(torch.load(checkpoint_path, map_location='cpu'))
-                logger.info(f"Loaded model checkpoint: {checkpoint_path}")
-            else:
-                logger.warning("No checkpoint found, using current model state")
-            
-            cuda_condition = True and not args.no_cuda
-            device = torch.device("cuda" if cuda_condition else "cpu")
-            if cuda_condition:
-                model.cuda()
-            
-            # --- Step 1: 惊喜评估 ---
-            print(f"  🔍 Running surprise evaluation...")
-            evaluator = mod_eval.SurpriseEvaluator(args, model)
-            
-            # 查找已有的惊喜子集
-            surprise_subset_path = os.path.join(
-                self.config.log_dir, 
-                f"surprise_subset_{args.data_name}.json"
-            )
-            # 也查找 analysis_output 目录
-            if not os.path.exists(surprise_subset_path):
-                surprise_subset_path = os.path.join(
-                    project_root, "analysis_output",
-                    f"surprise_subset_{args.data_name}.json"
-                )
-            
-            eval_report = evaluator.full_evaluation(
-                train_data, valid_data, test_data,
-                train_matrix, valid_matrix, test_matrix,
-                surprise_subset_path=surprise_subset_path,
-                item_text_map=self.item_text_map,
-                num_train_subset=500,
-            )
-            
-            # 保存评估报告
-            report_path = os.path.join(
-                self.config.log_dir, 
-                f"surprise_eval_{args.data_name}_iter{self.current_iteration}.json"
-            )
-            evaluator.save_report(eval_report, report_path)
-            
-            # --- Step 2: 错误案例提取 ---
-            print(f"  📝 Extracting wrong prediction cases...")
-            extractor = mod_extract.ErrorCaseExtractor(args, model, self.item_text_map)
-            
-            # 从训练集提取错误案例 (用于过拟合检测)
-            train_wrong = extractor.extract_wrong_cases(
-                train_data, train_matrix, topk=20
-            )
-            
-            # 从测试集提取错误案例
-            test_wrong = extractor.extract_wrong_cases(
-                test_data, test_matrix, topk=20
-            )
-            
-            # 合并并选取 500 个
-            all_wrong = train_wrong + test_wrong
-            wrong_text_cases = extractor.convert_to_text(all_wrong, num_samples=500)
-            
-            # 保存错误案例
-            cases_path = os.path.join(
-                self.config.log_dir,
-                f"wrong_cases_{args.data_name}_iter{self.current_iteration}.json"
-            )
-            extractor.save_text_cases(wrong_text_cases, cases_path)
-            
-            # --- Step 3: LLM 分析错误案例 ---
-            print(f"  🧠 LLM analyzing wrong cases (with source code context)...")
-            # 获取模型源码摘要供案例分析使用
+            inference = json.loads(result_path.read_text(encoding="utf-8"))
+            if (inference.get("status") != "SUCCESS" or inference.get("run_id") != run["run_id"]
+                    or inference.get("evaluation_split") != "validation"
+                    or inference.get("checkpoint_path") != payload["checkpoint_path"]):
+                raise ValueError("Validation analysis does not belong to the current run")
+            eval_report = inference["evaluation_report"]
+            wrong_text_cases = inference["wrong_text_cases"]
+            if eval_report.get("test_full") is not None:
+                raise ValueError("Validation analysis returned held-out test metrics")
+
+            # Only LLM analysis remains in the control process. Model frameworks,
+            # project imports and GPU state live entirely in the worker above.
             source_summary = self.adapter.build_source_code_context(
-                include_files=list(self.adapter.SOURCE_FILE_MAP.keys()),
-                max_total_chars=15000,
-            )
+                include_files=list(self.adapter.SOURCE_FILE_MAP.keys()), max_total_chars=15000)
             case_analysis = self.case_analyzer.analyze_wrong_cases(
-                text_cases=wrong_text_cases,
-                model_config=self.adapter.base_args,
-                overall_metrics=metrics,
-                surprise_metrics=eval_report.get("surprise_subset"),
-                diagnosis=eval_report.get("diagnosis"),
-                max_cases=30,
-                source_code_summary=source_summary,
-            )
-            
-            # 保存案例分析
+                text_cases=wrong_text_cases, model_config=effective,
+                overall_metrics=metrics, surprise_metrics=eval_report.get("surprise_subset"),
+                diagnosis=eval_report.get("diagnosis"), max_cases=30,
+                source_code_summary=source_summary)
             if case_analysis:
-                analysis_path = os.path.join(
-                    self.config.log_dir,
-                    f"case_analysis_{args.data_name}_iter{self.current_iteration}.json"
-                )
-                self.case_analyzer.save_analysis_report(case_analysis, analysis_path)
-            
-            # --- Step 4: LLM 惊喜优化分析 ---
-            print(f"  🎯 LLM analyzing surprise optimization (with source code context)...")
+                self.case_analyzer.save_analysis_report(
+                    case_analysis, str(analysis_dir / "case_analysis.json"))
             surprise_analysis = self.case_analyzer.analyze_surprise_optimization(
-                overall_metrics=metrics,
-                surprise_metrics=eval_report.get("surprise_subset"),
-                model_config=self.adapter.base_args,
-                diagnosis=eval_report.get("diagnosis"),
-                source_code_summary=source_summary,
-            )
-            
-            # --- Step 5: 合并报告 ---
+                overall_metrics=metrics, surprise_metrics=eval_report.get("surprise_subset"),
+                model_config=effective, diagnosis=eval_report.get("diagnosis"),
+                source_code_summary=source_summary)
             combined_report = self.case_analyzer.generate_combined_report(
-                case_analysis or {},
-                surprise_analysis or {},
-                eval_report,
-            )
-            
-            combined_path = os.path.join(
-                self.config.log_dir,
-                f"combined_analysis_{args.data_name}_iter{self.current_iteration}.json"
-            )
-            self.case_analyzer.save_analysis_report(combined_report, combined_path)
-            
-            # 清理 GPU
-            model.cpu()
-            torch.cuda.empty_cache()
-            
+                case_analysis or {}, surprise_analysis or {}, eval_report)
+            self.case_analyzer.save_analysis_report(
+                combined_report, str(analysis_dir / "combined_analysis.json"))
             return {
                 "evaluation_report": eval_report,
                 "evaluation_report_summary": {
-                    "test_full": eval_report.get("test_full"),
-                    "train_subset": eval_report.get("train_subset"),
-                    "surprise_subset": eval_report.get("surprise_subset"),
-                    "diagnosis": eval_report.get("diagnosis"),
+                    key: eval_report.get(key) for key in
+                    ("val_full", "train_subset", "surprise_subset", "diagnosis")
                 },
                 "wrong_text_cases": wrong_text_cases,
                 "case_analysis": case_analysis,
-                "case_analysis_summary": case_analysis.get("summary", "") if case_analysis and case_analysis.get("parse_success") else "",
-                "surprise_analysis": surprise_analysis,
-                "combined_report": combined_report,
+                "case_analysis_summary": case_analysis.get("summary", "")
+                    if case_analysis and case_analysis.get("parse_success") else "",
+                "surprise_analysis": surprise_analysis, "combined_report": combined_report,
+                "analysis_run_id": run["run_id"], "analysis_path": str(result_path),
             }
-            
-        except Exception as e:
-            logger.error(f"Surprise analysis failed: {e}")
-            import traceback
-            traceback.print_exc()
+        except Exception:
+            logger.exception("Validation analysis failed; evidence: %s", analysis_dir)
             return None
 
     def _find_latest_checkpoint(self, project_root: str) -> Optional[str]:
@@ -2599,7 +1507,7 @@ class RecSelfEvolveAgent:
         )
 
         # 添加源码上下文 (如果没有在 MLE_ANALYSIS_PROMPT 中包含)
-        if "source_code_context" not in prompt and source_code_ctx:
+        if "{source_code_context}" not in MLE_ANALYSIS_PROMPT and source_code_ctx:
             prompt += f"\n\n## 当前模型源码 (你可以直接修改)\n{source_code_ctx}"
 
         # 添加惊喜评估信息
@@ -2648,281 +1556,60 @@ class RecSelfEvolveAgent:
     # ════════════════════════════════════════
 
     def _phase_query_based_analyze_and_propose(self, metrics: dict) -> Optional[dict]:
-        """
-        查询模式分析 — LLM 按需获取代码, 替代塞全部源码
-        
-        工作流程:
-        1. 构建轻量索引 (文件名 + 类/函数签名, 通常 2000-4000 字符)
-        2. 第一轮 LLM: 收到索引 + 指标 → 输出查询请求或直接提案
-        3. 执行查询 → 返回精确代码片段
-        4. 第二轮 LLM: 收到查询结果 → 继续查询或输出提案
-        5. 循环 2-4, 最多 max_query_rounds 轮
-        6. 最后强制输出提案
-        
-        核心优势:
-        - 无截断! LLM 看到的是**精确**的代码, 不是截断后的残缺代码
-        - SEARCH/REPLACE 的 search 文本一定能匹配源码
-        - 索引只占 2000-4000 字符, 留出更多空间给指标和历史
-        
-        Returns:
-            Dict: 同 _phase_analyze_and_propose 的格式
-        """
-        print(f"  🔍 [Query Mode] LLM 将按需查询代码...")
-        
-        # ── 构建轻量索引 ──
-        code_index = self._code_query_tool.build_code_index()
-        print(f"  📇 Code index built: {len(code_index)} chars")
-        
-        # ── 构建项目上下文 (不含全部源码!) ──
-        project_ctx = self.adapter.build_llm_context()
-        
-        # ── 构建历史摘要 ──
+        """Analyze with the same persistent, bounded query context as repairs."""
         journal_summary = self.journal.summarize(n=8)
+        history = self.iter_memory.build_history_context_for_llm(
+            current_iteration=self.current_iteration, current_metrics=metrics,
+        )
         if self.config.llm_enable_semantic_compression:
             journal_summary = self.context_compressor.compress_text(
-                journal_summary,
-                chunk_chars=self.config.llm_compression_chunk_chars,
+                journal_summary, chunk_chars=self.config.llm_compression_chunk_chars,
                 target_chars=self.config.llm_compression_target_chars,
-                section_name="journal_summary",
-                profile="journal",
+                section_name="journal_summary", profile="journal",
             )
-        journal_summary = self._clip_text_by_chars(journal_summary, max_chars=4500)
-        
-        # ── 构建结构修改历史 ──
-        structural_history = self.iter_memory.build_history_context_for_llm(
-            current_iteration=self.current_iteration,
-            current_metrics=metrics,
-        )
-        if self.config.llm_enable_semantic_compression:
-            structural_history = self.context_compressor.compress_text(
-                structural_history,
-                chunk_chars=self.config.llm_compression_chunk_chars,
+            history = self.context_compressor.compress_text(
+                history, chunk_chars=self.config.llm_compression_chunk_chars,
                 target_chars=max(4200, self.config.llm_compression_target_chars),
-                section_name="structural_history",
-                profile="history",
+                section_name="structural_history", profile="history",
             )
-        structural_history = self._clip_text_by_chars(structural_history, max_chars=6000)
-        
-        # ── 构建回滚黑名单 ──
-        rollback_warning = self.iter_memory.build_rollback_aware_context()
-        
-        # ── 构建惊喜评估和案例分析信息 ──
-        surprise_info = ""
+        # Compression failure retains raw facts. Do not silently slice the fallback.
+        # The shared loop detects an oversized fixed task before making an LLM call.
+        additional_context = ""
         if self._last_surprise_report:
-            surprise_info = f"""
-## 惊喜评估结果
-```json
-{json.dumps(self._last_surprise_report.get("evaluation_report_summary", {}), indent=2, ensure_ascii=False)}
-```
-"""
-        
-        case_info = ""
-        if self._last_case_analysis:
-            ca = self._last_case_analysis
-            if ca.get("parse_success"):
-                case_info = f"""
-## LLM 对错误案例的分析结论
-- **错误模式**: {json.dumps(ca.get("error_patterns", {}), ensure_ascii=False)}
-- **模型瓶颈**: {json.dumps(ca.get("model_bottleneck", {}), ensure_ascii=False)}
-- **改进建议**: {json.dumps(ca.get("improvement_suggestions", []), ensure_ascii=False)[:800]}
-"""
-        
-        # ── 累积查询结果 ──
-        all_queried_code = ""
-        observation_summary = ""
-        reasoning_summary = ""
-        
-        # ── 多轮查询循环 ──
-        max_rounds = self.config.max_query_rounds
-        
-        for round_idx in range(max_rounds):
-            print(f"  🔍 [Query Round {round_idx + 1}/{max_rounds}]")
-            
-            # 构建当前轮的 prompt
-            if round_idx == 0:
-                # 第一轮: 使用 Phase1 prompt
-                prompt = QUERY_BASED_PHASE1_PROMPT.format(
-                    project_context=project_ctx,
-                    current_metrics=json.dumps(metrics, indent=2, ensure_ascii=False),
-                    experiment_journal=journal_summary,
-                    code_index=code_index,
-                    queried_code="(暂无 — 这是第一轮, 请提出你想查询的代码)",
-                    structural_history=structural_history,
-                    rollback_warning=rollback_warning,
-                    surprise_info=surprise_info + case_info,
-                    current_hidden_size=self.adapter.base_args.get("hidden_size", 64),
-                )
-            else:
-                # 后续轮: 使用 Phase2 prompt
-                prompt = QUERY_BASED_PHASE2_PROMPT.format(
-                    query_results=query_results_this_round,
-                    previous_observation=observation_summary,
-                    previous_analysis_direction=analysis_direction or "待确认",
-                    current_metrics=json.dumps(metrics, indent=2, ensure_ascii=False),
-                )
-            
-            # 添加策略指令
-            strategy_instruction = self._get_strategy_instruction()
-            if strategy_instruction:
-                prompt += f"\n\n## 当前探索策略\n{strategy_instruction}"
-            
-            # 调用 LLM
-            response = self.llm.chat(
-                messages=[
-                    {"role": "system", "content": (
-                        "你是一位推荐系统算法研究员。"
-                        "你可以通过代码查询工具按需获取源码详情, 然后基于精确的代码提出改进方案。"
-                        "⚠ 重要: 如果你想修改代码, 请先查询要修改的代码, 确保 SEARCH/REPLACE 的 search 文本与源码完全匹配!"
-                    )},
-                    {"role": "user", "content": prompt},
-                ],
-                temperature=self._get_temperature(),
-                max_tokens=self.config.llm_max_tokens,
+            additional_context += "\n## 惊喜评估\n" + json.dumps(
+                self._last_surprise_report.get("evaluation_report_summary", {}),
+                ensure_ascii=False, default=str,
             )
-            
-            if response is None:
-                logger.error(f"Query round {round_idx + 1} failed - no LLM response")
-                if round_idx == 0:
-                    # 第一轮就失败 → 降级回传统流程
-                    print(f"  ⚠ Query mode failed, falling back to traditional mode")
-                    return self._phase_analyze_and_propose(metrics)
-                break
-            
-            # ── 解析 LLM 回复 ──
-            parsed = self._parse_query_response(response)
-            
-            if parsed is None:
-                # 解析失败 → 降级
-                print(f"  ⚠ Query response parse failed at round {round_idx + 1}")
-                # 尝试直接作为提案解析
-                proposal = self._parse_proposal_response(response)
-                if proposal:
-                    print(f"  ✓ Parsed as proposal directly")
-                    return proposal
-                if round_idx == 0:
-                    return self._phase_analyze_and_propose(metrics)
-                break
-            
-            phase = parsed.get("phase", "")
-            
-            # ── 记录观察和分析 ──
-            observation_summary = parsed.get("observation", observation_summary)
-            reasoning_summary = parsed.get("reasoning", reasoning_summary)
-            analysis_direction = parsed.get("analysis_direction", "")
-            
-            if phase == "proposal":
-                # ── LLM 已经做出提案! ──
-                print(f"  ✓ [Query Mode] LLM produced proposal after {round_idx + 1} round(s)")
-                print(f"    Observation: {observation_summary[:120]}")
-                
-                # 将查询模式的回复转换为标准提案格式
-                return {
-                    "param_changes": parsed.get("param_changes", {}),
-                    "structural_changes": parsed.get("structural_changes", []),
-                    "explanation": parsed.get("rationale", "") or reasoning_summary,
-                    "analysis": observation_summary + "\n" + reasoning_summary,
-                    "_query_mode_used": True,
-                    "_query_rounds": round_idx + 1,
-                    "_queried_code_chars": len(all_queried_code),
-                }
-            
-            elif phase == "query":
-                # ── LLM 提出查询请求 ──
-                queries = parsed.get("queries", [])
-                if not queries:
-                    print(f"  ⚠ No queries in response, forcing proposal")
-                    continue  # 下一轮强制
-                
-                print(f"  🔎 LLM queries: {len(queries)} requests")
-                # ── 兼容 LLM 输出的简化格式: strings → dicts ──
-                # LLM 有时会输出 queries 为纯字符串列表 (如 ["Encoder.forward"]),
-                # 而不是结构化的 [{"action": "search_function", "args": {"name": "Encoder.forward"}}]
-                normalized_queries = []
-                import re as regex_module
-                for q in queries:
-                    if isinstance(q, str):
-                        # ── 清洗 LLM 格式污染 ──
-                        cleaned_q = q.strip()
-                        # 移除 "SEARCH:" / "REPLACE:" / "class " / "def " 等前缀
-                        cleaned_q = regex_module.sub(
-                            r'^\s*(SEARCH|REPLACE)\s*:\s*(class\s+|def\s+)?', '',
-                            cleaned_q, flags=regex_module.IGNORECASE
-                        ).strip()
-                        # 移除包裹的引号
-                        cleaned_q = cleaned_q.strip('"\'`<>')
-                        # 自动将字符串转为 search_function 查询
-                        normalized_queries.append({"action": "search_function", "args": {"name": cleaned_q}})
-                        print(f"    → search_function(name={cleaned_q})  [auto-converted from string{' (cleaned from: '+q+')' if cleaned_q != q else ''}]")
-                    elif isinstance(q, dict):
-                        action = q.get("action", "?")
-                        args = q.get("args", {})
-                        print(f"    → {action}({args})")
-                        normalized_queries.append(q)
-                    else:
-                        print(f"    ⚠ Skipping invalid query item: {type(q)} = {q}")
-                queries = normalized_queries
-                if not queries:
-                    print(f"  ⚠ No valid queries after normalization, forcing next round")
-                    continue
-                
-                # ── 执行查询 ──
-                query_results_this_round = self._code_query_tool.execute_queries(queries)
-                
-                # 限制单次查询结果大小
-                max_chars = self.config.code_query_max_chars_per_result
-                if len(query_results_this_round) > max_chars:
-                    query_results_this_round = query_results_this_round[:max_chars] + \
-                        f"\n\n⚠ 查询结果超过 {max_chars} 字符, 已截断。如需更多细节, 请使用 get_region 获取具体行范围。"
-                
-                all_queried_code += "\n\n" + query_results_this_round
-                
-                # 刷新缓存 (源码可能已被修改)
-                self._code_query_tool.refresh_cache()
-                
-                print(f"    Results: {len(query_results_this_round)} chars returned")
-            
-            else:
-                # 未知 phase → 降级
-                print(f"  ⚠ Unknown phase '{phase}' in query response")
-                proposal = self._parse_proposal_response(response)
-                if proposal:
-                    return proposal
-                continue
-        
-        # ── 达到最大查询轮数 → 强制输出最终提案 ──
-        print(f"  📝 [Query Mode] Max rounds reached, forcing final proposal")
-        
-        final_prompt = QUERY_BASED_FINAL_PROMPT.format(
-            all_queried_code=all_queried_code if all_queried_code else "(未查询任何代码)",
-            current_metrics=json.dumps(metrics, indent=2, ensure_ascii=False),
-            observation_summary=observation_summary,
-            reasoning_summary=reasoning_summary,
-            current_hidden_size=self.adapter.base_args.get("hidden_size", 64),
+        if self._last_case_analysis and self._last_case_analysis.get("parse_success"):
+            additional_context += "\n## 案例分析（仅作分析证据，不自动应用其中修改）\n" + json.dumps(
+                self._last_case_analysis, ensure_ascii=False, default=str,
+            )
+        strategy = self._get_strategy_instruction()
+        if strategy:
+            additional_context += "\n## 当前探索策略\n" + strategy
+        metrics_text = json.dumps(metrics, indent=2, ensure_ascii=False)
+        return self._fix_with_query_mode(
+            phase1_prompt_template=QUERY_BASED_PHASE1_PROMPT,
+            phase2_prompt_template=QUERY_BASED_PHASE2_PROMPT,
+            final_prompt_template=QUERY_BASED_FINAL_PROMPT,
+            phase1_prompt_kwargs={
+                "project_context": self.adapter.build_llm_context(),
+                "current_metrics": metrics_text,
+                "experiment_journal": journal_summary,
+                "code_index": self._code_query_tool.build_code_index(),
+                "structural_history": history,
+                "rollback_warning": self.iter_memory.build_rollback_aware_context(),
+                "surprise_info": additional_context,
+                "current_hidden_size": self.adapter.base_args.get("hidden_size", 64),
+            },
+            phase2_extra_kwargs={"current_metrics": metrics_text},
+            final_extra_kwargs={"current_metrics": metrics_text},
+            system_prompt=(
+                "你是一位推荐系统算法研究员。基于真实指标和查询源码提出改进。"
+                "修改必须引用当前保留的精确源码；证据不足时明确说明，不能猜测 search。"
+            ),
+            temperature=self._get_temperature(), max_query_rounds=self.config.max_query_rounds,
         )
-        
-        # 添加策略指令
-        strategy_instruction = self._get_strategy_instruction()
-        if strategy_instruction:
-            final_prompt += f"\n\n## 当前探索策略\n{strategy_instruction}"
-        
-        final_response = self.llm.chat(
-            messages=[
-                {"role": "system", "content": (
-                    "你是一位推荐系统算法研究员。"
-                    "你已通过多轮查询获取了精确的源码, 现在必须输出最终的改进方案。"
-                    "⚠ SEARCH/REPLACE 的 search 文本必须与你查询到的代码完全匹配!"
-                )},
-                {"role": "user", "content": final_prompt},
-            ],
-            temperature=self._get_temperature(),
-            max_tokens=self.config.llm_max_tokens,
-        )
-        
-        if final_response is None:
-            logger.error("Final query-based proposal failed")
-            return self._phase_analyze_and_propose(metrics)  # 降级
-        
-        return self._parse_proposal_response(final_response)
 
     def _parse_query_response(self, response: str) -> Optional[dict]:
         """解析 LLM 在查询模式中的回复 (可能是查询请求或提案)
@@ -3577,6 +2264,18 @@ class RecSelfEvolveAgent:
             except Exception:
                 return None
 
+        if not isinstance(data, dict):
+            return None
+        if not isinstance(data.get("param_changes", {}), dict):
+            return None
+        if not isinstance(data.get("structural_changes", []), list):
+            return None
+        if "not_fixable" in data and not isinstance(data["not_fixable"], bool):
+            return None
+        tags = data.get("diagnosis_tags", [])
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+            return None
+
         # ── 格式转换: 顶层 "edits" → "structural_changes" ──
         # LLM 有时会输出 {"phase": "proposal", "edits": [...]},
         # 但下游代码期望 {"structural_changes": [{"edits": [...]}]} 格式
@@ -3615,7 +2314,7 @@ class RecSelfEvolveAgent:
         param_changes = data.get("param_changes", {})
         structural_changes = data.get("structural_changes", [])
         # 兼容: 新版 "rationale" 或旧版 "explanation"
-        explanation = data.get("rationale", "") or data.get("explanation", "")
+        explanation = data.get("rationale", "") or data.get("explanation", "") or data.get("message", "")
         # 兼容: 新版 "observation"+"reasoning" 或旧版 "analysis"
         analysis = data.get("observation", "") + "\n" + data.get("reasoning", "") if data.get("observation") else data.get("analysis", "")
 
@@ -3628,15 +2327,16 @@ class RecSelfEvolveAgent:
         if structural_changes:
             structural_changes = self._validate_structural_changes(structural_changes)
 
-        # 如果 LLM 没有提出结构修改但案例分析中有，从案例分析中提取
-        if not structural_changes and self._last_case_analysis:
-            structural_changes = self._extract_structural_from_case_analysis()
+        # Parsing is side-effect free: a parameter-only/no-fix proposal must never
+        # inherit unrelated edits from an earlier case analysis.
 
         return {
             "param_changes": param_changes or {},
             "structural_changes": structural_changes or [],
             "explanation": explanation,
             "analysis": analysis,
+            "not_fixable": data.get("not_fixable", False),
+            "diagnosis_tags": list(dict.fromkeys(tags)),
         }
 
     def _validate_param_changes(self, param_changes: dict) -> dict:
@@ -4658,7 +3358,7 @@ class RecSelfEvolveAgent:
         # 构建 traceback 展示
         tb_display = ""
         if tb_text:
-            tb_display += f"\n### 完整 Traceback:\n```\n{tb_text[:2000]}\n```"
+            tb_display += f"\n### 完整 Traceback:\n```\n{tb_text}\n```"
         files = traceback_details.get("files", [])
         line_numbers = traceback_details.get("line_numbers", [])
         offending_snippets = traceback_details.get("offending_code_snippets", [])
@@ -4685,7 +3385,7 @@ class RecSelfEvolveAgent:
             )
         
         # 构建当前配置信息
-        project_config = json.dumps(self.adapter.base_args, indent=2, ensure_ascii=False)
+        project_config = json.dumps(train_result.get("effective_config", self.adapter.base_args), indent=2, ensure_ascii=False)
         
         # 构建源码上下文 (供 LLM 判断是否需要修源码)
         source_code_ctx = self.adapter.build_source_code_context(
@@ -4871,8 +3571,8 @@ class RecSelfEvolveAgent:
             phase1_prompt_kwargs={
                 "_error_type": error_type,
                 "_error_category": train_result.get("error_category", "UNKNOWN"),
-                "_error_message": error_message[:2000],
-                "_traceback_details": tb_display + health_display,
+                "_error_message": error_message,
+                "_traceback_details": tb_display + health_display + "\n## 当前配置\n" + project_config,
                 "code_index": self._code_query_tool.build_code_index(),
                 "queried_code": "(暂无 — 这是第一轮, 请提出你想查询的代码)",
                 "rollback_warning": self.iter_memory.build_rollback_aware_context(),
@@ -4904,10 +3604,12 @@ class RecSelfEvolveAgent:
             logger.warning("Query mode diagnosis failed, falling back to minimal fix proposal")
             return self._build_minimal_fix_proposal(train_result)
         
-        # 补充诊断标签
-        diagnosis_tags = self._extract_diagnosis_tags_from_proposal(fix_proposal, train_result)
-        if diagnosis_tags:
-            fix_proposal["diagnosis_tags"] = diagnosis_tags
+        # Explicit diagnostic decisions survive inference and format fallbacks.
+        diagnosis_tags = list(fix_proposal.get("diagnosis_tags", []))
+        diagnosis_tags.extend(self._extract_diagnosis_tags_from_proposal(fix_proposal, train_result))
+        fix_proposal["diagnosis_tags"] = list(dict.fromkeys(diagnosis_tags))
+        if fix_proposal.get("not_fixable"):
+            return fix_proposal
         
         # 检查是否有有效修复
         if not fix_proposal.get("structural_changes") and not fix_proposal.get("param_changes"):
@@ -4917,10 +3619,11 @@ class RecSelfEvolveAgent:
             if raw_response:
                 fallback_proposal = self._parse_proposal_response(raw_response)
                 if fallback_proposal and (fallback_proposal.get("structural_changes") or fallback_proposal.get("param_changes")):
+                    preserved_tags = fix_proposal.get("diagnosis_tags", [])
                     fix_proposal = fallback_proposal
-                    diagnosis_tags = self._extract_diagnosis_tags_from_proposal(fix_proposal, train_result)
-                    if diagnosis_tags:
-                        fix_proposal["diagnosis_tags"] = diagnosis_tags
+                    diagnosis_tags = preserved_tags + fix_proposal.get("diagnosis_tags", [])
+                    diagnosis_tags.extend(self._extract_diagnosis_tags_from_proposal(fix_proposal, train_result))
+                    fix_proposal["diagnosis_tags"] = list(dict.fromkeys(diagnosis_tags))
         
         return fix_proposal
 
@@ -5022,7 +3725,7 @@ class RecSelfEvolveAgent:
             train_cmd = self.adapter.build_train_command()
             
             # 构建项目配置
-            project_config = json.dumps(self.adapter.base_args, indent=2, ensure_ascii=False)
+            project_config = json.dumps(train_result.get("effective_config", self.adapter.base_args), indent=2, ensure_ascii=False)
             
             prompt = TRAIN_DIAGNOSIS_PROMPT.format(
                 _error_type=error_type,
@@ -5178,4 +3881,5 @@ class RecSelfEvolveAgent:
         ))
         root = logging.getLogger("rec_self_evolve")
         root.setLevel(logging.INFO)
-        root.addHandler(handler)
+        if not root.handlers:
+            root.addHandler(handler)

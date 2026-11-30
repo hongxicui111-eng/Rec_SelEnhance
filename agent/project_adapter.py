@@ -12,6 +12,7 @@ import re
 import json
 import os
 import shlex
+import sys
 import logging
 from typing import Optional, List
 
@@ -259,16 +260,22 @@ class SeqRecAdapter:
     def __init__(self, project_root: str, script_name: str = "run_finetune_full.py",
                  data_name: str = "Beauty", backbone: str = "SASRec",
                  gpu_id: str = "0", output_dir: str = "output",
-                 extra_args: dict = None):
+                 extra_args: dict = None,
+                 require_structured_result: Optional[bool] = None):
         self.project_root = project_root
         self.script_name = script_name
         self.data_name = data_name
         self.backbone = backbone
         self.gpu_id = gpu_id
         self.output_dir = output_dir
+        self.require_structured_result = (
+            os.path.basename(script_name) == "run_finetune_full.py"
+            if require_structured_result is None else bool(require_structured_result)
+        )
         # 默认参数 (除 project_root/data/backbone 以外的固定参数)
         self.base_args = {
             "data_name": data_name,
+            "output_dir": output_dir,
             "backbone": backbone,
             "ckp": 0,
             "num_split": 6,
@@ -279,6 +286,7 @@ class SeqRecAdapter:
             "no_cuda": False,
             "log_freq": 1,
             "seed": 42,
+            "eval_split": "validation",
             "weight_decay": 0.0,
             "adam_beta1": 0.9,
             "adam_beta2": 0.999,
@@ -310,45 +318,41 @@ class SeqRecAdapter:
 
     def build_train_command(self, param_overrides: dict = None,
                             eval_only: bool = False) -> str:
-        """
-        根据参数变更，构建完整的训练命令
-        
-        Args:
-            param_overrides: 要修改的参数 {"lr": 0.0005, "batch_size": 512, ...}
-            eval_only: 是否只做评估 (do_eval=True)
-            
-        Returns:
-            str: 完整的 shell 命令
-        """
-        # 合并参数: base + overrides
+        """可读的命令预览；执行器直接使用 argv/cwd/env，不执行此字符串。"""
+        invocation = self.build_train_invocation(param_overrides, eval_only)
+        env_text = " ".join(f"{key}={shlex.quote(value)}"
+                            for key, value in invocation["env"].items())
+        return (f"cd {shlex.quote(invocation['cwd'])} && {env_text} "
+                f"{shlex.join(invocation['argv'])}")
+
+    def build_train_invocation(self, param_overrides: dict = None,
+                               eval_only: bool = False) -> dict:
+        """构建实际运行配置；不会改变 base_args 或把临时评估开关写回配置。"""
         args = dict(self.base_args)
-        if param_overrides:
-            args.update(param_overrides)
-            logger.info(f"Param overrides applied: {param_overrides}")
-
-        # 构建命令行
-        # ⚠ 关键修复: cd 后必须加 &&, 否则 \ 续行符会把后续所有参数变成 cd 的额外参数
-        # 导致 cd 成功 (exit 0) 但训练脚本根本不执行
-        cmd_parts = [
-            f"cd {self.project_root} &&",
-            f"CUDA_VISIBLE_DEVICES={self.gpu_id}",
-            "python3 -u",
-            self.script_name,
-        ]
-
-        # 添加每个参数
-        for key, value in args.items():
-            if isinstance(value, bool) and value:
-                cmd_parts.append(f"--{key}")
-            elif isinstance(value, bool) and not value:
-                pass  # 不传 False 的 bool 参数
-            else:
-                cmd_parts.append(f'--{key}={value}')
-
+        args.update(param_overrides or {})
+        root = os.path.abspath(self.project_root)
+        script = os.path.join(root, self.script_name)
+        cwd = root
+        if not os.path.isfile(script):
+            alternative = os.path.join(root, "Recmodel", self.script_name)
+            if os.path.isfile(alternative):
+                script, cwd = alternative, os.path.join(root, "Recmodel")
+        argv = [getattr(self, "python_executable", sys.executable), "-u", script]
+        cli_args = dict(args)
         if eval_only:
-            cmd_parts.append("--do_eval")
-
-        return " \\\n    ".join(cmd_parts)
+            cli_args["do_eval"] = True
+        for key, value in cli_args.items():
+            if isinstance(value, bool):
+                if value:
+                    argv.append(f"--{key}")
+            elif value is not None:
+                argv.append(f"--{key}={value}")
+        return {
+            "argv": argv,
+            "cwd": cwd,
+            "env": {"CUDA_VISIBLE_DEVICES": str(args.get("gpu_id", self.gpu_id))},
+            "effective_config": args,
+        }
 
     def validate_train_command(self, cmd: str) -> dict:
         """
@@ -363,6 +367,17 @@ class SeqRecAdapter:
         """
         issues: List[str] = []
         warnings: List[str] = []
+
+        if isinstance(cmd, dict):
+            argv = cmd.get("argv", [])
+            cwd = cmd.get("cwd", "")
+            if not argv or not all(isinstance(arg, str) for arg in argv):
+                issues.append("Training argv must be a non-empty list of strings")
+            if not os.path.isdir(cwd):
+                issues.append(f"Project root not found: {cwd}")
+            if len(argv) < 3 or not os.path.isfile(argv[2]):
+                issues.append(f"Training script not found: {self.script_name}")
+            return {"ok": not issues, "issues": issues, "warnings": warnings}
 
         cmd = (cmd or "").strip()
         if not cmd:
@@ -430,57 +445,22 @@ class SeqRecAdapter:
             R_5=0.1234 NDCG_5=0.5678 MRR_5=0.9012
         """
         metrics = {}
-
-        # ── 模式 1: HIT@K='value' 格式 (get_full_sort_score 输出) ──
-        hit_pattern = r"'HIT@(\d+)':\s*'([\d.]+)'"
-        for match in re.finditer(hit_pattern, log_text):
-            k, v = match.group(1), match.group(2)
-            metrics[f"HIT@{k}"] = float(v)
-
-        # ── 模式 2: NDCG@K='value' 格式 (get_full_sort_score 输出) ──
-        ndcg_at_pattern = r"'NDCG@(\d+)':\s*'([\d.]+)'"
-        for match in re.finditer(ndcg_at_pattern, log_text):
-            k, v = match.group(1), match.group(2)
-            metrics[f"NDCG@{k}"] = float(v)
-
-        # ── 模式 3: HR_K='value' 格式 (get_sample_scores 输出) ──
-        hr_pattern = r"'HR_(\d+)':\s*'([\d.]+)'"
-        for match in re.finditer(hr_pattern, log_text):
-            k, v = match.group(1), match.group(2)
-            metrics[f"HR@{k}"] = float(v)
-
-        # ── 模式 4: NDCG_K='value' 格式 (get_sample_scores 输出) ──
-        ndcg_underscore_pattern = r"'NDCG_(\d+)':\s*'([\d.]+)'"
-        for match in re.finditer(ndcg_underscore_pattern, log_text):
-            k, v = match.group(1), match.group(2)
-            # 不覆盖已有的 NDCG@K
-            if f"NDCG@{k}" not in metrics:
-                metrics[f"NDCG@{k}"] = float(v)
-
-        # ── 模式 5: MRR@K='value' 或 MRR_K='value' ──
-        mrr_pattern = r"'MRR@(\d+)':\s*'([\d.]+)'|'MRR_(\d+)':\s*'([\d.]+)'"
-        for match in re.finditer(mrr_pattern, log_text):
-            k = match.group(1) or match.group(3)
-            v = match.group(2) or match.group(4)
-            metrics[f"MRR@{k}"] = float(v)
-
-        # ── 模式 6: 通用 R_K=value NDCG_K=value MRR_K=value 格式 ──
-        general_patterns = [
-            (r"R_(\d+)\s*=\s*([\d.]+)", "R@"),
-            (r"NDCG_(\d+)\s*=\s*([\d.]+)", "NDCG@"),
-            (r"MRR_(\d+)\s*=\s*([\d.]+)", "MRR@"),
-        ]
-        for pattern, prefix in general_patterns:
-            for match in re.finditer(pattern, log_text):
-                k, v = match.group(1), match.group(2)
-                key = f"{prefix}{k}"
-                if key not in metrics:  # 不覆盖已有值
-                    metrics[key] = float(v)
+        # 按日志顺序覆盖同一指标，识别 NaN/Inf，以便执行器明确拒绝发散结果。
+        number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[+-]?(?:nan|inf(?:inity)?)"
+        pattern = re.compile(
+            r"[\"']?(HIT|NDCG|HR|MRR|R|RECALL|PRECISION)[@_](\d+)[\"']?"
+            r"\s*[:=]\s*[\"']?(" + number + r")(?=[\"'\s,}\]]|$)",
+            re.IGNORECASE,
+        )
+        for match in pattern.finditer(log_text):
+            name, k, value = match.groups()
+            metrics[f"{name.upper()}@{k}"] = float(value)
 
         # ── 解析 Loss ──
         # 正常 loss: {'loss': '0.1234'}  NaN loss: {'loss': 'nan'}  Inf loss: {'loss': 'inf'}
-        loss_match = re.search(r"'loss':\s*'([\d.e+\-]+|nan|inf|NaN|Inf)'", log_text)
-        if loss_match:
+        loss_matches = list(re.finditer(r"'loss':\s*'([\d.e+\-]+|nan|inf|NaN|Inf)'", log_text, re.IGNORECASE))
+        if loss_matches:
+            loss_match = loss_matches[-1]
             loss_value = loss_match.group(1).lower()
             if loss_value in ("nan", "inf"):
                 metrics["loss"] = float(loss_value)  # Python float('nan') 和 float('inf') 是合法的

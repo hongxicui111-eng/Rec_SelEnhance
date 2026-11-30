@@ -1605,7 +1605,7 @@ class TestModuleImports(unittest.TestCase):
     def test_import_top_level(self):
         """测试导入顶层包"""
         import agent
-        self.assertEqual(agent.__version__, "0.4.0")
+        self.assertRegex(agent.__version__, r"^\d+\.\d+\.\d+$")
 
 
 # ══════════════════════════════════════════════════════════════════

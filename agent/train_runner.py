@@ -1,19 +1,21 @@
-"""
-容错训练执行器 — 适配用户的推荐项目命令格式
-
-核心改进 (v0.5):
-- 错误分类系统: CODE_ERROR / CONFIG_ERROR / DATA_ERROR / SYSTEM_ERROR
-- 从终端输出提取完整 traceback, 包含文件名+行号
-- 对代码错误(语法/运行时/导入)不再简单跳过, 而是标记为 fixable=True
-- 返回 error_category 和 traceback_details 供自纠错循环使用
-"""
-import subprocess
-import re
+"""Run isolated training processes and preserve evidence for the repair loop."""
+import ast
+import codecs
 import json
-import time
-import os
 import logging
+import math
+import os
+from pathlib import Path
+import queue
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
 from typing import Optional
+import uuid
 
 from .project_adapter import SeqRecAdapter
 
@@ -21,772 +23,452 @@ logger = logging.getLogger("rec_self_evolve.train_runner")
 
 
 class FaultTolerantTrainRunner:
-    """
-    容错训练执行器 (v0.5 — 增强错误感知)
-    通过 ProjectAdapter 构建命令，处理 OOM、NaN、Import 缺失等异常。
-    
-    关键改进:
-    1. 训练失败后, 立即从终端提取完整错误信息 (traceback + 文件名 + 行号)
-    2. 分类错误类型: CODE_ERROR(需修源码) / CONFIG_ERROR(需调参数) / DATA_ERROR(需修路径) / SYSTEM_ERROR(无法自动修)
-    3. 标记 fixable=True/False — 告知上层是否可以通过自纠错修复
-    4. 提供 traceback_details — 包含出错的文件路径和行号, 供 LLM 精准定位
-    """
+    """Execution succeeds only after a clean exit and usable evaluation metrics."""
 
-    def __init__(self, adapter: SeqRecAdapter,
-                 timeout: int = 7200,
-                 oom_reduce_factor: float = 0.5,
-                 nan_reduce_factor: float = 0.5):
+    def __init__(self, adapter: SeqRecAdapter, timeout: int = 7200,
+                 oom_reduce_factor: float = 0.5, nan_reduce_factor: float = 0.5,
+                 log_dir: Optional[str] = None):
         self.adapter = adapter
         self.project_root = adapter.project_root
         self.timeout = timeout
         self.oom_reduce_factor = oom_reduce_factor
         self.nan_reduce_factor = nan_reduce_factor
-
-    # ════════════════════════════════════════
-    # 运行训练 (核心入口)
-    # ════════════════════════════════════════
+        self.log_dir = Path(log_dir or os.path.join(self.project_root, ".agent_runs"))
 
     def run(self, param_overrides: Optional[dict] = None,
             eval_only: bool = False) -> dict:
-        """
-        执行训练，带完整容错逻辑 + 错误分类
-
-        返回:
-        {
-            "status": "SUCCESS" | "FAILED" | "TIMEOUT" | ...
-            "metrics": {...},
-            "log": str,
-            "error": str,
-            "error_category": "CODE_ERROR" | "CONFIG_ERROR" | "DATA_ERROR" | "SYSTEM_ERROR" | None,
-            "fixable": bool,                    # 是否可通过自纠错修复
-            "traceback_details": {...},          # traceback 详情 (文件路径+行号+错误行)
-            "applied_overrides": {...},
-            "action": str,
-            "returncode": int,                   # 新增: 进程退出码
+        """Return run identity, complete logs and effective configuration on every outcome."""
+        overrides = dict(param_overrides or {})
+        run_id = uuid.uuid4().hex
+        run_dir = self.log_dir.resolve() / run_id
+        run_dir.mkdir(parents=True, exist_ok=False)
+        log_path = run_dir / "output.log"
+        log_path.touch()
+        effective_config = dict(getattr(self.adapter, "base_args", {}))
+        effective_config.update(overrides)
+        result = {
+            "status": "FAILED", "metrics": {}, "log": "", "raw_output": "",
+            "error": "", "error_category": None, "fixable": False,
+            "traceback_details": {}, "applied_overrides": overrides,
+            "effective_config": effective_config, "run_id": run_id,
+            "log_path": str(log_path), "returncode": None,
+            "action": "skip_iteration", "result_source": None,
+            "eval_only": eval_only,
         }
-        """
-        overrides = param_overrides or {}
-        working_overrides = dict(overrides)
-
-        max_attempts = 2
-        for attempt in range(1, max_attempts + 1):
-            logger.info(f"Train attempt {attempt}/{max_attempts}")
-
-            # 通过 Adapter 构建命令
-            cmd = self.adapter.build_train_command(
-                param_overrides=working_overrides,
-                eval_only=eval_only,
-            )
-            logger.info(f"Running:\n{cmd}")
-
-            # ── 训练命令前置校验（fail-fast）──
-            cmd_check = self.adapter.validate_train_command(cmd)
-            if not cmd_check.get("ok", False):
-                issue_text = " | ".join(cmd_check.get("issues", []))
-                warn_text = " | ".join(cmd_check.get("warnings", []))
-                if warn_text:
-                    logger.warning(f"Train command warnings: {warn_text}")
-                logger.error(f"Train command validation failed: {issue_text}")
-                return {
-                    "status": "FAILED",
-                    "error": f"Train command validation failed: {issue_text}",
-                    "error_category": "CONFIG_ERROR",
-                    "fixable": True,
-                    "traceback_details": {},
-                    "log": "",
-                    "applied_overrides": working_overrides,
-                    "action": "fix_and_retry",
-                    "returncode": None,
-                    "diagnostics": {
-                        "command": cmd,
-                        "issues": cmd_check.get("issues", []),
-                        "warnings": cmd_check.get("warnings", []),
-                    },
-                }
-
-            if cmd_check.get("warnings"):
-                logger.warning(f"Train command warnings: {' | '.join(cmd_check.get('warnings', []))}")
-
-            try:
-                # ── 使用 Popen 实时流式输出, 不再静默! ──
-                # 这样用户能看到每个 epoch 的进度和指标
-                # 同时捕获进程退出码用于判断训练是否成功
-                combined, returncode = self._run_with_streaming(cmd, self.timeout)
-
-                # ---------- 进程退出码检查 (核心新增!) ----------
-                # 如果进程正常退出 (returncode==0) 且没有 Traceback → 很可能训练成功
-                # 即使指标模式没匹配, 也应该尝试从完整输出中解析指标
-                has_traceback = "Traceback (most recent call last):" in combined
-
-                # ── 先从整个输出搜索指标 (不再只看最后500字符!) ──
-                final_metrics_pattern = re.search(
-                    r"(HIT@\d+|NDCG@\d+|Epoch.*HIT|HR_\d+|NDCG_\d+|Early stopping)", combined[-2000:]
+        started = time.monotonic()
+        try:
+            invocation = self.adapter.build_train_invocation(overrides, eval_only)
+            result["effective_config"] = dict(invocation["effective_config"])
+            result["command"] = invocation["argv"]
+            result["cwd"] = invocation["cwd"]
+            check = self.adapter.validate_train_command(invocation)
+            if not check.get("ok", False):
+                result.update(
+                    error="Train command validation failed: " + " | ".join(check.get("issues", [])),
+                    error_category="CONFIG_ERROR", fixable=True, action="fix_and_retry",
+                    diagnostics=check,
                 )
-                # 如果最后2000字符没有, 再搜索整个输出
-                if not final_metrics_pattern:
-                    final_metrics_pattern = re.search(
-                        r"(HIT@\d+|NDCG@\d+|HR_\d+|NDCG_\d+|'Epoch'.*'\d+)", combined
-                    )
+                return result
 
-                # ── 判断训练是否成功的逻辑 (新增: 退出码 + 没有traceback + 有指标模式) ──
-                likely_success = (returncode == 0 and not has_traceback)
-
-                if likely_success or (not has_traceback and final_metrics_pattern):
-                    # 尝试解析指标 (从整个输出解析, 不再只从最后部分)
-                    metrics = self.adapter.parse_metrics_from_log(combined)
-
-                    # ── 关键新增: 检测 NaN/Inf loss — 训练健康状态检查 ──
-                    training_health = metrics.get("training_health", {})
-                    health_status = training_health.get("status", "healthy")
-                    
-                    if health_status in ("fully_diverged", "partially_diverged"):
-                        # 训练 loss 出现 NaN/Inf → 即使进程没崩溃, 模型也是废的!
-                        nan_count = training_health.get("nan_loss_count", 0)
-                        inf_count = training_health.get("inf_loss_count", 0)
-                        logger.warning(f"NaN/Inf loss detected during training! NaN={nan_count}, Inf={inf_count}")
-                        print(f"  ✗ Training loss diverged: {nan_count} NaN epochs, {inf_count} Inf epochs")
-                        print(f"     health_status={health_status}")
-                        # 返回失败, 让上层 LLM 判断是 CONFIG_ERROR (需要调参) 还是 CODE_ERROR (模型有bug)
-                        return {
-                            "status": "FAILED",
-                            "error": f"Training loss diverged (NaN/Inf): {nan_count} NaN epochs, {inf_count} Inf epochs. "
-                                     f"Training health: {health_status}. "
-                                     f"Last few loss values: {training_health.get('loss_values', [])}",
-                            "error_category": "UNKNOWN",  # 让 LLM 判断是代码bug还是参数问题
-                            "fixable": True,
-                            "traceback_details": {},
-                            "log": combined[-3000:],
-                            "metrics": metrics,  # 保留 metrics (含 training_health), 供上层参考
-                            "applied_overrides": working_overrides,
-                            "action": "fix_and_retry",
-                            "returncode": returncode,
-                        }
-
-                    if metrics:
-                        logger.info(f"Training OK. Metrics: {metrics}")
-                        print(f"  ✓ Training converged. Metrics: {self.adapter.format_metrics_for_llm(metrics)}")
-                        return {
-                            "status": "SUCCESS",
-                            "metrics": metrics,
-                            "log": combined[-3000:],
-                            "error_category": None,
-                            "fixable": False,
-                            "traceback_details": {},
-                            "applied_overrides": working_overrides,
-                            "action": "proceed",
-                            "returncode": returncode,
-                        }
-
-                    # ── 指标无法解析, 但可能是训练成功 (格式不匹配) ──
-                    has_training_keywords = any(
-                        kw in combined for kw in ["Epoch", "epoch", "loss", "Loss", "train", "valid", "test"]
-                    )
-                    
-                    # ── 即使 metrics 为空, 也要检查 NaN loss ──
-                    # 因为 parse_metrics_from_log 可能因为格式问题没有返回 metrics dict
-                    # 但 NaN loss 信息可以从原始输出直接扫描
-                    if not training_health or training_health.get("status") == "healthy":
-                        # training_health 没有或不完整 → 从原始输出直接扫描 NaN
-                        direct_nan_count = len(re.findall(r"'loss':\s*'nan'", combined, re.IGNORECASE))
-                        direct_inf_count = len(re.findall(r"'loss':\s*'inf'", combined, re.IGNORECASE))
-                        if direct_nan_count > 0 or direct_inf_count > 0:
-                            print(f"  ✗ NaN/Inf loss detected in raw output: {direct_nan_count} NaN, {direct_inf_count} Inf")
-                            return {
-                                "status": "FAILED",
-                                "error": f"Training loss diverged: {direct_nan_count} NaN epochs, {direct_inf_count} Inf epochs detected in raw output",
-                                "error_category": "UNKNOWN",
-                                "fixable": True,
-                                "traceback_details": {},
-                                "log": combined[-3000:],
-                                "metrics": metrics,
-                                "applied_overrides": working_overrides,
-                                "action": "fix_and_retry",
-                                "returncode": returncode,
-                            }
-                    
-                    if has_training_keywords and likely_success:
-                        # 训练看起来是成功的, 只是指标格式不匹配
-                        logger.warning("Training likely succeeded but metrics format not recognized")
-                        print(f"  ⚠ Training appears successful (exit code 0, no traceback) but metrics format unrecognized")
-                        print(f"     Output length: {len(combined)} chars, last 500: {combined[-500:][:200]}")
-                        return {
-                            "status": "SUCCESS",
-                            "metrics": {},  # 无法解析指标, 但训练成功了
-                            "log": combined[-3000:],
-                            "raw_output": combined,
-                            "error_category": None,
-                            "fixable": False,
-                            "traceback_details": {},
-                            "applied_overrides": working_overrides,
-                            "action": "proceed",
-                            "returncode": returncode,
-                            "metrics_parse_warning": "Metrics format not recognized in output",
-                        }
-
-                    # ── 修复 fall-through bug: 指标解析失败且无训练关键词 ──
-                    # likely_success=True (returncode=0, 无 traceback) 但无法解析指标
-                    # 且输出中也没有训练关键词 → 这说明训练脚本可能根本没运行!
-                    # 不应继续 fall-through 到空输出检查或错误分类,
-                    # 而应在这里明确判断为"训练未执行"并返回可修复错误
-                    if likely_success and not combined.strip():
-                        # 输出完全为空 + returncode=0 → 训练脚本没运行 (最可能是命令格式错误)
-                        diagnostics = self._diagnose_empty_output(cmd, returncode)
-                        error_msg = (
-                            f"Training process exited normally (code 0) but produced NO output.\n"
-                            f"This almost certainly means the training script never executed.\n"
-                            f"{diagnostics}"
-                        )
-                        logger.error(error_msg)
-                        print(f"  ✗ Training script appears not to have run (exit code 0, empty output)")
-                        print(f"     {diagnostics}")
-                        return {
-                            "status": "FAILED",
-                            "error": error_msg,
-                            "error_category": "CONFIG_ERROR",  # 命令格式/路径问题 → 可修复
-                            "fixable": True,  # 标记为可修复, 让自纠错循环可以处理
-                            "traceback_details": {},
-                            "log": "",
-                            "applied_overrides": working_overrides,
-                            "action": "fix_and_retry",  # 改为 fix_and_retry, 不再 skip
-                            "returncode": returncode,
-                            "diagnostics": diagnostics,
-                        }
-
-                    elif likely_success and combined.strip() and not has_training_keywords:
-                        # 有输出, returncode=0, 无 traceback, 但没有训练关键词
-                        # → 可能是脚本执行了但不是训练 (比如只打印了帮助信息)
-                        logger.warning(f"Process exit code 0, output exists but no training keywords found")
-                        print(f"  ⚠ Process exited normally but output doesn't look like training logs")
-                        print(f"     Output length: {len(combined)} chars, first 300: {combined[:300]}")
-                        return {
-                            "status": "FAILED",
-                            "error": f"Process exited normally (code 0) but output doesn't contain training keywords. Output: {combined[:1000]}",
-                            "error_category": "CONFIG_ERROR",
-                            "fixable": True,
-                            "traceback_details": {},
-                            "log": combined[-3000:],
-                            "applied_overrides": working_overrides,
-                            "action": "fix_and_retry",
-                            "returncode": returncode,
-                        }
-
-                # ── 空输出检查 ──
-                # 如果输出完全为空 (且 likely_success 分支没处理 → 说明有 traceback 或 returncode!=0)
-                if not combined.strip():
-                    diagnostics = self._diagnose_empty_output(cmd, returncode)
-                    error_msg = (
-                        f"Training process produced NO output (exit code: {returncode}).\n"
-                        f"{diagnostics}"
-                    )
-                    logger.error(error_msg)
-                    # 判断错误类别: 如果 returncode!=0 → 有错误码可参考
-                    # 如果 returncode==0 但有 traceback标记 → 理论上不可能 (前面已过滤)
-                    error_category = "CONFIG_ERROR" if returncode == 0 else "SYSTEM_ERROR"
-                    fixable = True  # 空输出问题几乎都是命令格式/路径/环境问题 → 都可修复
-                    return {
-                        "status": "FAILED",
-                        "error": error_msg,
-                        "error_category": error_category,
-                        "fixable": fixable,
-                        "traceback_details": {},
-                        "log": "",
-                        "applied_overrides": working_overrides,
-                        "action": "fix_and_retry",  # 改为 fix_and_retry, 不再 skip
-                        "returncode": returncode,
-                        "diagnostics": diagnostics,
-                    }
-
-                # ---------- 错误信息提取 (不做分类, 由上层 LLM 判断) ----------
-                error_msg = combined[-3000:]
-
-                # ── 提取完整 traceback 详情 ──
-                traceback_details = self._extract_traceback_details(combined)
-
-                # ── 缺失外部依赖 (SYSTEM_ERROR — 可尝试安装) ──
-                # 这是唯一保留的自动恢复逻辑: pip install 缺失包是确定性操作, 不需要 LLM 判断
-                missing_pkg = self._extract_missing_package(error_msg)
-                if missing_pkg:
-                    logger.info(f"Missing package: {missing_pkg}, auto-installing...")
-                    install = subprocess.run(
-                        f"pip install {missing_pkg}",
-                        shell=True, capture_output=True, text=True, timeout=120
-                    )
-                    logger.info(f"Install result: {install.stdout[-200:]}")
-                    continue  # 重试
-
-                # ── 所有其他错误: 返回完整错误信息给上层, 由 LLM 判断分类和修复策略 ──
-                # 不再做硬编码的 OOM/NaN 自动恢复, 也不做 _classify_error 分类
-                # 上层 core.py 会调用 LLM 来判断 error_category
-                
-                fixable = True  # 默认可修复, 上层 LLM 可能推翻此判断
-                if returncode in (134, 137, 139):
-                    # abort/kill/segfault → 系统层异常, LLM 也难以修复
-                    fixable = False
-                
-                # 如果有输出但没有 traceback, 且退出码为0 → 可能是指标解析问题
-                if returncode == 0 and not has_traceback:
-                    fixable = True
-                
-                return {
-                    "status": "FAILED",
-                    "error": error_msg[:1500],
-                    "error_category": "UNKNOWN",  # 由上层 LLM 判断, 不再硬编码分类
-                    "fixable": fixable,
-                    "traceback_details": traceback_details,
-                    "log": combined[-3000:],
-                    "applied_overrides": working_overrides,
-                    "action": "fix_and_retry" if fixable else "skip_iteration",
-                    "returncode": returncode,
-                }
-
-            except subprocess.TimeoutExpired:
-                logger.error(f"Training timeout after {self.timeout}s")
-                return {
-                    "status": "TIMEOUT",
-                    "error_category": "SYSTEM_ERROR",
-                    "fixable": False,
-                    "traceback_details": {},
-                    "log": f"Training exceeded {self.timeout}s timeout",
-                    "action": "skip_iteration",
-                }
-
-            except Exception as e:
-                logger.error(f"Unexpected training error: {e}")
-                if attempt == max_attempts:
-                    return {
-                        "status": "CRASHED",
-                        "error": str(e),
-                        "error_category": "SYSTEM_ERROR",
-                        "fixable": False,
-                        "traceback_details": {},
-                        "action": "skip_iteration",
-                    }
-                time.sleep(2 ** attempt)
-
-        return {
-            "status": "FAILED_AFTER_RETRY",
-            "error": f"Failed after {max_attempts} attempts (missing package auto-install also failed)",
-            "error_category": "UNKNOWN",  # 由上层 LLM 判断
-            "fixable": True,
-            "traceback_details": {},
-            "action": "fix_and_retry",
-        }
-
-    # ════════════════════════════════════════
-    # 实时流式输出训练进度 (核心改进!)
-    # ════════════════════════════════════════
-
-    def _run_with_streaming(self, cmd: str, timeout: int) -> tuple:
-        """
-        使用 Popen 运行训练命令, 实时流式输出到终端
-        
-        核心改进: 不再 capture_output=True 静默运行!
-        用户可以看到每个 epoch 的进度、tqdm、loss、指标等
-        
-        同时保留完整的输出供后续 metrics 解析和错误提取
-        
-        ⚠ 新增: 返回 (combined_output, returncode) tuple
-           returncode 是进程退出码, 对于判断训练是否成功至关重要:
-           - 0: 正常退出 (即使指标格式不匹配, 训练本身是成功的)
-           - 1: 一般错误
-           - 其他: 特定错误
-        
-        Args:
-            cmd: shell 命令字符串
-            timeout: 超时时间 (秒)
-            
-        Returns:
-            tuple: (combined_output_str, returncode_int)
-        """
-        env = self._build_env()
-        process = subprocess.Popen(
-            cmd, shell=True,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,  # 合并 stderr 到 stdout
-            text=True, bufsize=1,  # 行缓冲
-            env=env,
-        )
-        
-        combined_output = []
-        last_print_time = time.time()
-        
-        try:
-            while True:
-                line = process.stdout.readline()
-                if not line and process.poll() is not None:
-                    break
-                if line:
-                    combined_output.append(line)
-                    # 实时打印训练输出到终端
-                    # 每行都打印, 但过滤掉空的 tqdm 行以减少噪音
-                    stripped = line.strip()
-                    if stripped:
-                        # 打印关键信息: epoch loss, validation metrics, early stopping, etc.
-                        print(f"    {stripped}")
-                    last_print_time = time.time()
+            env = self._build_env()
+            env.update(invocation.get("env", {}))
+            env["AGENT_RUN_ID"] = run_id
+            result["execution_env"] = {
+                key: env[key] for key in (
+                    "CUDA_VISIBLE_DEVICES", "PYTHONUNBUFFERED",
+                    "TOKENIZERS_PARALLELISM", "CUDA_LAUNCH_BLOCKING",
+                ) if key in env
+            }
+            output, returncode = self._run_with_streaming(
+                invocation["argv"], self.timeout, cwd=invocation["cwd"],
+                env=env, log_path=log_path,
+            )
+            result.update(log=output, raw_output=output, returncode=returncode)
+            details = self._extract_traceback_details(output, cwd=invocation["cwd"])
+            result["traceback_details"] = details
+            if returncode != 0 or details["traceback_text"]:
+                result.update(
+                    error=details["error_line"] or f"Training exited with code {returncode}.\n{output[-3000:]}",
+                    error_category="UNKNOWN",
+                    fixable=self._is_fixable("UNKNOWN", details, returncode),
+                )
+            else:
+                metrics, metadata, protocol_error = self._parse_result(
+                    output, invocation["cwd"], result["effective_config"])
+                result.update(metadata)
+                result["metrics"] = metrics
+                metric_error = self._validate_metrics(metrics)
+                error = protocol_error or metric_error
+                if error:
+                    result.update(error=error, error_category="EVALUATION_ERROR", fixable=True)
                 else:
-                    # 没有输出时, 检查是否超时
-                    if time.time() - last_print_time > timeout:
-                        process.kill()
-                        logger.error(f"Training timeout: no output for {timeout}s")
-                        break
-                    time.sleep(0.1)  # 短暂等待避免空转
-            
-            process.wait(timeout=10)  # 等待进程结束
-            
-        except subprocess.TimeoutExpired:
-            process.kill()
-            logger.error(f"Training process killed after timeout")
-        
-        combined = "".join(combined_output)
-        returncode = process.returncode
-        
-        # ── 诊断信息: 如果输出非常短或为空, 打印警告 ──
-        if len(combined) < 50:
-            logger.warning(f"Training produced very short/empty output ({len(combined)} chars, exit code {returncode})")
-            logger.warning(f"Command: {cmd[:200]}")
-            if combined:
-                logger.warning(f"Output: {combined[:200]}")
-            else:
-                logger.warning("Output: (empty — training script likely never executed)")
-                # 立即诊断: 命令格式是否正确
-                if "cd " in cmd and "&&" not in cmd.split("python")[0] if "python" in cmd else True:
-                    logger.warning(
-                        "⚠ Likely cause: cd command has no '&&' separator, "
-                        "so all subsequent arguments became cd's arguments and were ignored"
-                    )
-        
-        return (combined, returncode)
-
-    # ════════════════════════════════════════
-    # 空输出诊断 (核心新增!)
-    # ════════════════════════════════════════
-
-    def _diagnose_empty_output(self, cmd: str, returncode: int) -> str:
-        """
-        当训练输出为空时, 执行诊断检查以确定根本原因
-        
-        常见原因:
-        1. cd 命令吞掉了后续所有参数 (缺少 && 连接符)
-        2. 训练脚本文件不存在
-        3. 项目目录路径不存在
-        4. python 命令不在 PATH 中
-        5. 环境变量配置问题
-        
-        Returns:
-            str: 诊断信息, 供错误消息和日志使用
-        """
-        diagnostics = []
-        diagnostics.append(f"Exit code: {returncode}")
-        
-        # ── 检查 1: 命令格式是否缺少 && ──
-        # 如果 cd 命令后面没有 &&, 则后续的 CUDA_VISIBLE_DEVICES 和 python3 命令
-        # 都会变成 cd 的额外参数, 导致 cd 成功 (exit 0) 但训练脚本根本不执行
-        if "cd " in cmd and "&&" not in cmd.split("python")[0]:
-            diagnostics.append(
-                "⚠ CRITICAL: cd command has no '&&' separator! "
-                "All subsequent arguments (CUDA_VISIBLE_DEVICES, python3, script, args) "
-                "become extra arguments to cd and are IGNORED. "
-                "This means the training script NEVER executed. "
-                "Fix: add '&&' after the cd command."
+                    if result.get("checkpoint_path"):
+                        source = Path(result["checkpoint_path"]).resolve()
+                        result["source_checkpoint_path"] = str(source)
+                        if run_dir not in source.parents:
+                            checkpoint = run_dir / ("checkpoint" + source.suffix)
+                            shutil.copy2(source, checkpoint)
+                            result["checkpoint_path"] = str(checkpoint)
+                    result.update(status="SUCCESS", action="proceed")
+            if result["status"] != "SUCCESS" and result["fixable"]:
+                result["action"] = "fix_and_retry"
+            return result
+        except subprocess.TimeoutExpired as exc:
+            output = exc.output or ""
+            if isinstance(output, bytes):
+                output = output.decode("utf-8", errors="replace")
+            result.update(
+                status="TIMEOUT", error=f"Training exceeded total timeout of {self.timeout}s",
+                error_category="SYSTEM_ERROR", log=output, raw_output=output,
+                returncode=getattr(exc, "returncode", None),
+                traceback_details=self._extract_traceback_details(output, cwd=result.get("cwd")),
             )
-        
-        # ── 检查 2: 项目目录是否存在 ──
-        cd_match = re.search(r'cd\s+(\S+)', cmd)
-        if cd_match:
-            cd_path = cd_match.group(1)
-            if os.path.exists(cd_path):
-                diagnostics.append(f"✓ Directory exists: {cd_path}")
-            else:
-                diagnostics.append(f"✗ Directory NOT found: {cd_path}")
-        
-        # ── 检查 3: 训练脚本文件是否存在 ──
-        script_match = re.search(r'python3\s+-u\s+(\S+)', cmd)
-        if script_match:
-            script_name = script_match.group(1)
-            script_path = os.path.join(self.project_root, script_name)
-            if os.path.exists(script_path):
-                diagnostics.append(f"✓ Script exists: {script_path}")
-            else:
-                diagnostics.append(f"✗ Script NOT found: {script_path}")
-                # 尝试其他常见路径
-                alt_paths = [
-                    os.path.join(self.project_root, "Recmodel", script_name),
-                    os.path.join(os.getcwd(), script_name),
-                ]
-                for alt in alt_paths:
-                    if os.path.exists(alt):
-                        diagnostics.append(f"  → Found at alternative path: {alt}")
-                        break
-        
-        # ── 检查 4: 命令是否用了 \ 续行符 (可能导致 cd 吞参数) ──
-        if "\\n" in cmd or cmd.strip().endswith("\\"):
-            diagnostics.append(
-                "⚠ Command uses '\\' line continuation. "
-                "When passed to shell=True, backslash-newline joins all lines into ONE command, "
-                "making everything after 'cd' additional arguments to cd. "
-                "Consider using '&&' to properly chain commands."
+            return result
+        except Exception as exc:
+            # Do not install dependencies or retry in a changed global environment.
+            output = log_path.read_text(encoding="utf-8", errors="replace")
+            result.update(status="CRASHED", error=f"{type(exc).__name__}: {exc}",
+                          error_category="SYSTEM_ERROR", log=output, raw_output=output)
+            return result
+        finally:
+            result["duration_seconds"] = time.monotonic() - started
+            # Environment secrets are intentionally excluded from persistent metadata.
+            metadata = {key: value for key, value in result.items()
+                        if key not in ("log", "raw_output", "traceback_details")}
+            (run_dir / "result.json").write_text(
+                json.dumps(metadata, ensure_ascii=False, indent=2, default=str),
+                encoding="utf-8",
             )
-        
-        # ── 检查 5: python3 是否可用 ──
+
+    def _parse_result(self, output: str, cwd: str, effective_config=None) -> tuple:
+        """A declared structured result must validate; malformed records never fall back."""
+        records = [line.strip()[len("AGENT_RESULT:"):].strip()
+                   for line in output.splitlines() if line.strip().startswith("AGENT_RESULT:")]
+        if not records:
+            if getattr(self.adapter, "require_structured_result", False):
+                return {}, {"result_source": "structured"}, "Missing required AGENT_RESULT completion record"
+            split = (effective_config or {}).get("eval_split")
+            return (self.adapter.parse_metrics_from_log(output),
+                    {"result_source": "legacy_log", "evaluation_split": self._normalize_split(split)}, None)
+        metadata = {"result_source": "structured"}
         try:
-            py_check = subprocess.run(
-                "which python3", shell=True, capture_output=True, text=True, timeout=5
-            )
-            if py_check.returncode == 0:
-                diagnostics.append(f"✓ python3 available: {py_check.stdout.strip()}")
-            else:
-                diagnostics.append("✗ python3 NOT found in PATH")
-        except Exception:
-            diagnostics.append("? Could not check python3 availability")
-        
-        return "\n".join(diagnostics)
+            if len(records) != 1:
+                raise ValueError("Expected exactly one AGENT_RESULT completion record")
+            record = json.loads(records[0])
+            if not isinstance(record, dict) or record.get("completed") is not True:
+                raise ValueError("AGENT_RESULT must declare completed=true")
+            metrics = record.get("metrics")
+            if not isinstance(metrics, dict):
+                raise ValueError("AGENT_RESULT.metrics must be an object")
+            split = self._normalize_split(record.get("split"))
+            if split not in ("validation", "test"):
+                raise ValueError("AGENT_RESULT must declare its evaluation split")
+            checkpoint = record.get("checkpoint_path")
+            if not isinstance(checkpoint, str) or not checkpoint.strip():
+                raise ValueError("AGENT_RESULT must declare checkpoint_path")
+            checkpoint_path = Path(checkpoint)
+            if not checkpoint_path.is_absolute():
+                checkpoint_path = Path(cwd) / checkpoint_path
+            if not checkpoint_path.is_file() or checkpoint_path.stat().st_size == 0:
+                raise ValueError(f"Declared checkpoint is missing or empty: {checkpoint_path}")
+            metadata.update(checkpoint_path=str(checkpoint_path.resolve()),
+                            evaluation_split=split)
+            # Preserve training-health evidence even if final metrics look plausible.
+            health = self.adapter.parse_metrics_from_log(output).get("training_health", {})
+            metrics = dict(metrics)
+            metrics["training_health"] = health
+            return metrics, metadata, None
+        except (TypeError, ValueError, OSError) as exc:
+            return {}, metadata, f"Invalid AGENT_RESULT: {exc}"
 
-    # ════════════════════════════════════════
-    # 错误分类系统 (核心新增!)
-    # ════════════════════════════════════════
+    @staticmethod
+    def _normalize_split(split):
+        if isinstance(split, str):
+            split = split.strip().lower()
+        return "validation" if split in ("val", "valid", "validation") else split
 
-    def _classify_error(self, error_msg: str, traceback_details: dict) -> str:
-        """
-        不再硬编码分类错误 — 返回 "UNKNOWN" 让上层 LLM 判断
-        
-        错误分类 (CODE_ERROR / CONFIG_ERROR / DATA_ERROR / SYSTEM_ERROR)
-        现在完全由 core.py 中调用 LLM 来决定，而不是字符串匹配。
-        
-        train_runner 只负责提取原始错误信息 (traceback, error_msg 等)，
-        分类决策交给有推理能力的 LLM。
-        """
-        return "UNKNOWN"
+    @staticmethod
+    def _validate_metrics(metrics: dict) -> Optional[str]:
+        metric_names = re.compile(r"^(?:ndcg|hit|hr|mrr|r|recall|precision)(?:[@_]\d+)?$|^auc$",
+                                  re.IGNORECASE)
+        evaluation = {key: value for key, value in metrics.items()
+                      if metric_names.fullmatch(key)}
+        if not evaluation:
+            return "No recommendation evaluation metrics found; training health alone is not a result"
+        for name, value in evaluation.items():
+            try:
+                if isinstance(value, bool) or not math.isfinite(float(value)):
+                    raise ValueError()
+            except (ValueError, TypeError, OverflowError):
+                return f"Invalid or non-finite evaluation metric: {name}={value!r}"
+        health = metrics.get("training_health", {})
+        if health.get("status") in ("fully_diverged", "partially_diverged"):
+            return "Training loss diverged (NaN/Inf)"
+        return None
 
-    def _is_fixable(self, error_category: str, traceback_details: dict, returncode: Optional[int] = None) -> bool:
-        """
-        判断错误是否可以通过自纠错修复 — 简化版
-        
-        现在不再依赖硬编码的 error_category 分类，
-        只做最基本的判断: returncode 为 134/137/139 → 不可修复
-        其他情况默认 fixable=True, 让上层 LLM 来做最终决策
-        """
-        if returncode in (134, 137, 139):
-            return False
-        return True
+    def _run_with_streaming(self, cmd, timeout: float, *, cwd: Optional[str] = None,
+                            env: Optional[dict] = None, log_path=None) -> tuple:
+        """Drain stdout independently of a monotonic wall-clock deadline."""
+        if isinstance(cmd, str):
+            raise TypeError("Training requires an argv list, not a shell command")
+        process = subprocess.Popen(
+            list(cmd), cwd=cwd or self.project_root, env=env or self._build_env(),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
+            start_new_session=(os.name == "posix"),
+        )
+        chunks = queue.Queue()
 
-    def _extract_traceback_details(self, combined_output: str) -> dict:
-        """
-        从终端输出提取完整的 traceback 详情
-        
-        返回:
-        {
-            "traceback_text": str,           # 完整 traceback 文本
-            "error_line": str,               # 出错的那一行代码
-            "error_type": str,               # 错误类型 (如 "RuntimeError")
-            "error_message": str,            # 错误消息
-            "files": [str],                  # traceback 中涉及的文件路径列表
-            "line_numbers": [int],           # 出错的行号列表 (对应 files)
-            "offending_code_snippets": [str], # 出错行的代码内容
-        }
-        """
-        details = {
-            "traceback_text": "",
-            "error_line": "",
-            "error_type": "",
-            "error_message": "",
-            "files": [],
-            "line_numbers": [],
-            "offending_code_snippets": [],
-        }
-        
-        # ── 提取 traceback 块 ──
-        # Python traceback 格式: "Traceback (most recent call last):" 开头
-        tb_start = combined_output.find("Traceback (most recent call last):")
-        if tb_start >= 0:
-            # traceback 从 "Traceback..." 到错误类型的最后一行
-            tb_text = combined_output[tb_start:]
-            # 截取到合理长度
-            tb_text = tb_text[:3000]
-            details["traceback_text"] = tb_text
-            
-            # ── 提取最后一行 (真正的错误) ──
-            # 格式: "RuntimeError: size mismatch ..."
-            last_error_line = ""
-            for line in tb_text.split("\n"):
-                line = line.strip()
-                if line and not line.startswith("File ") and not line.startswith("Traceback"):
-                    if ":" in line and not line.startswith("During handling"):
-                        last_error_line = line
-            details["error_line"] = last_error_line
-            
-            # ── 提取错误类型 ──
-            # 格式: "RuntimeError", "SyntaxError", "NameError" 等
-            error_type_match = re.match(r'^(\w+Error|\w+Exception|AssertionError|TypeError|AttributeError|ValueError|KeyError|IndexError|RuntimeError|SyntaxError|IndentationError|NameError|ImportError|ModuleNotFoundError|FileNotFoundError|UnboundLocalError|StopIteration|OverflowError|ZeroDivisionError|FloatingPointError):', last_error_line)
-            if error_type_match:
-                details["error_type"] = error_type_match.group(1)
-                details["error_message"] = last_error_line[len(error_type_match.group(1))+1:].strip()
-            elif last_error_line:
-                details["error_type"] = "Unknown"
-                details["error_message"] = last_error_line
-            
-            # ── 提取文件路径和行号 ──
-            # 格式: "File "/path/to/file.py", line 42, in <module>"
-            file_line_pattern = r'File "([^"]+)", line (\d+), in (\S+)'
-            for match in re.finditer(file_line_pattern, tb_text):
-                file_path = match.group(1)
-                line_num = int(match.group(2))
-                func_name = match.group(3)
-                details["files"].append(file_path)
-                details["line_numbers"].append(line_num)
-                
-                # ── 尝试读取出错行的代码 ──
-                code_snippet = self._read_error_line_from_file(file_path, line_num)
-                if code_snippet:
-                    details["offending_code_snippets"].append(code_snippet)
-        else:
-            # 没有 traceback → 可能是其他类型的错误输出
-            # 尝试从 stderr 中提取任何错误信息
-            if combined_output:
-                # 取最后 1000 字符作为错误摘要
-                error_lines = combined_output[-1000:].strip().split("\n")
-                for line in reversed(error_lines):
-                    line = line.strip()
-                    if line and ("Error" in line or "error" in line or "Exception" in line):
-                        details["error_line"] = line
-                        details["traceback_text"] = combined_output[-2000:]
+        def drain():
+            try:
+                while True:
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
                         break
-        
+                    chunks.put(chunk)
+            finally:
+                chunks.put(None)
+
+        reader = threading.Thread(target=drain, daemon=True)
+        reader.start()
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        output = []
+        deadline = time.monotonic() + timeout
+        timed_out = False
+        eof = False
+        log_file = open(log_path, "w", encoding="utf-8") if log_path else None
+
+        def append(chunk):
+            text = decoder.decode(chunk)
+            output.append(text)
+            if log_file:
+                log_file.write(text)
+                log_file.flush()
+            if text:
+                print(text, end="", flush=True)
+
+        try:
+            while not (eof and process.poll() is not None):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    self._terminate_process_group(process)
+                    break
+                try:
+                    chunk = chunks.get(timeout=min(0.1, remaining))
+                except queue.Empty:
+                    continue
+                if chunk is None:
+                    eof = True
+                else:
+                    append(chunk)
+
+            if timed_out:
+                # Group termination closes inherited stdout handles in descendants too.
+                reader.join(timeout=1)
+            else:
+                process.wait()
+                reader.join(timeout=1)
+            while True:
+                try:
+                    chunk = chunks.get_nowait()
+                except queue.Empty:
+                    break
+                if chunk is not None:
+                    append(chunk)
+            tail = decoder.decode(b"", final=True)
+            output.append(tail)
+            if log_file:
+                log_file.write(tail)
+            combined = "".join(output)
+            if timed_out:
+                error = subprocess.TimeoutExpired(cmd, timeout, output=combined)
+                error.returncode = process.returncode
+                raise error
+            return combined, process.returncode
+        finally:
+            if process.poll() is None:
+                self._terminate_process_group(process)
+            process.stdout.close()
+            if log_file:
+                log_file.close()
+
+    @staticmethod
+    def _terminate_process_group(process):
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                pass
+            # The group may still contain children after its leader has exited.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        elif process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
+
+    def _extract_traceback_details(self, combined_output: str, cwd: Optional[str] = None) -> dict:
+        details = {
+            "traceback_text": "", "error_line": "", "error_type": "",
+            "error_message": "", "files": [], "line_numbers": [],
+            "offending_code_snippets": [], "frames": [],
+        }
+        marker = "Traceback (most recent call last):"
+        start = combined_output.find(marker)
+        # SyntaxError output can omit a Traceback header.
+        if start < 0 and re.search(r'^\s*File "[^"]+", line \d+', combined_output, re.MULTILINE):
+            start = re.search(r'^\s*File "[^"]+", line \d+', combined_output, re.MULTILINE).start()
+        if start >= 0:
+            details["traceback_text"] = combined_output[start:]
+        text = details["traceback_text"] or combined_output
+        exceptions = list(re.finditer(
+            r"^(?P<type>(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception)|"
+            r"Exception|KeyboardInterrupt|SystemExit|StopIteration|GeneratorExit)"
+            r"(?::\s*(?P<message>.*))?$", text, re.MULTILINE))
+        if exceptions:
+            final = exceptions[-1]
+            details.update(error_line=final.group(0), error_type=final.group("type"),
+                           error_message=final.group("message") or "")
+        for match in re.finditer(r'File "([^"]+)", line (\d+)(?:, in ([^\n]+))?', text):
+            file_path, line_num, function = match.groups()
+            resolved = file_path
+            if not os.path.isabs(file_path) and not file_path.startswith("<"):
+                resolved = os.path.join(cwd or self.project_root, file_path)
+            line_num = int(line_num)
+            details["files"].append(resolved)
+            details["line_numbers"].append(line_num)
+            details["frames"].append({"file": resolved, "line": line_num, "function": function})
+            snippet = self._read_error_line_from_file(resolved, line_num)
+            if snippet:
+                details["offending_code_snippets"].append(snippet)
         return details
 
     def _read_error_line_from_file(self, file_path: str, line_num: int) -> Optional[str]:
-        """
-        读取出错文件中出错行附近的代码 (行号 ± 3 行, 共 7 行上下文)
-        """
         try:
-            if not os.path.exists(file_path):
-                return None
-            with open(file_path, 'r', encoding='utf-8', errors='replace') as f:
-                lines = f.readlines()
-            # 提取 line_num-3 到 line_num+3
-            start = max(0, line_num - 4)  # -3 行上下文
-            end = min(len(lines), line_num + 3)  # +3 行上下文
-            snippet_lines = lines[start:end]
-            # 标注出错行
-            result_lines = []
-            for i, line in enumerate(snippet_lines):
-                actual_line_num = start + i + 1
-                marker = ">>> " if actual_line_num == line_num else "    "
-                result_lines.append(f"{marker}{actual_line_num}: {line.rstrip()}")
-            return "\n".join(result_lines)
-        except Exception:
+            lines = Path(file_path).read_text(encoding="utf-8", errors="replace").splitlines()
+            start, end = max(0, line_num - 4), min(len(lines), line_num + 3)
+            return "\n".join(
+                f"{'>>> ' if i + 1 == line_num else '    '}{i + 1}: {lines[i]}"
+                for i in range(start, end)
+            )
+        except (OSError, ValueError):
             return None
 
-    # ════════════════════════════════════════
-    # 快速评估 (仅 inference, 不训练)
-    # ════════════════════════════════════════
-
     def evaluate(self, param_overrides: Optional[dict] = None) -> dict:
-        """只做评估（使用已有的 checkpoint）"""
         return self.run(param_overrides=param_overrides, eval_only=True)
 
-    # ════════════════════════════════════════
-    # 预检: 在训练前先检查源码是否可导入
-    # ════════════════════════════════════════
-
     def preflight_check(self, source_files: list = None) -> dict:
+        """Compile exact sources; import library modules in disposable subprocesses.
+
+        Entrypoints and files with unguarded calls are explicitly compile-only:
+        loading them could start a training job. Skipped import checks are reported.
         """
-        预检: 在训练前先检查源码文件是否语法正确、能否导入
-        
-        Args:
-            source_files: 需要检查的源码文件列表 (默认: Recmodel 目录下所有 .py 文件)
-        
-        Returns:
-            {
-                "status": "PASS" | "FAIL",
-                "errors": [dict],  # 检查发现的问题列表
-                "files_checked": [str],  # 检查的文件列表
-            }
-        """
+        source_map = getattr(self.adapter, "SOURCE_FILE_MAP", {})
         if source_files is None:
-            source_files = [
-                "models.py", "modules.py", "trainers.py", "datasets.py",
-                "utils.py", "error_case_extractor.py", "surprise_eval.py",
-                "run_finetune_full.py",
-            ]
-        
-        errors = []
-        files_checked = []
-        
-        for fname in source_files:
-            fpath = os.path.join(self.project_root, fname)
-            if not os.path.exists(fpath):
-                # 也尝试 Recmodel/ 子目录
-                fpath = os.path.join(self.project_root, "Recmodel", fname)
-                if not os.path.exists(fpath):
-                    continue
-            
-            files_checked.append(fpath)
-            
-            # ── 语法检查 ──
+            source_files = list(source_map)
+        errors, checked, skipped = [], [], []
+        root = Path(self.project_root).resolve()
+        for name in source_files:
+            relative = source_map.get(name, name)
+            candidates = [root / relative, root / "Recmodel" / relative]
+            path = next((p for p in candidates if p.is_file()), None)
+            if path is None:
+                skipped.append({"file": name, "reason": "source file not present"})
+                continue
+            checked.append(str(path))
             try:
-                with open(fpath, 'r', encoding='utf-8') as f:
-                    code = f.read()
-                import ast
-                ast.parse(code)
-            except SyntaxError as e:
+                content = path.read_text(encoding="utf-8")
+                tree = ast.parse(content, filename=str(path))
+                compile(tree, str(path), "exec")
+            except (SyntaxError, OSError) as exc:
                 errors.append({
-                    "file": fpath,
-                    "error_type": "SyntaxError",
-                    "error_message": str(e),
-                    "line": e.lineno,
-                    "text": e.text,
-                    "fixable": True,
+                    "file": str(path), "error_type": type(exc).__name__,
+                    "error_message": str(exc), "line": getattr(exc, "lineno", None),
+                    "text": getattr(exc, "text", None), "fixable": True,
                 })
                 continue
-            
-            # ── 导入检查 ──
+            if (path.name == Path(getattr(self.adapter, "script_name", "")).name
+                    or self._has_unguarded_execution(tree)):
+                skipped.append({"file": str(path), "reason": "entrypoint/top-level execution; compile only"})
+                continue
+            import_code = (
+                "import importlib.util, sys; "
+                "path, root, recmodel = sys.argv[1:]; "
+                "sys.path[:0] = [str(__import__('pathlib').Path(path).parent), root, recmodel]; "
+                "spec = importlib.util.spec_from_file_location('_agent_preflight_', path); "
+                "module = importlib.util.module_from_spec(spec); "
+                "sys.modules[spec.name] = module; spec.loader.exec_module(module)"
+            )
             try:
-                import importlib.util
-                spec = importlib.util.spec_from_file_location(fname.replace('.py', ''), fpath)
-                # 不实际执行模块 (避免 GPU 依赖等), 只检查能否 spec 解析
-                if spec is None:
+                import_env = self._build_env()
+                import_env.update(CUDA_VISIBLE_DEVICES="", PYTHONDONTWRITEBYTECODE="1")
+                import_output, import_returncode = self._run_with_streaming(
+                    [getattr(self.adapter, "python_executable", sys.executable), "-c", import_code,
+                     str(path), str(root), str(root / "Recmodel")],
+                    min(10, self.timeout), cwd=str(path.parent), env=import_env,
+                )
+                if import_returncode != 0:
+                    details = self._extract_traceback_details(import_output, cwd=str(path.parent))
                     errors.append({
-                        "file": fpath,
-                        "error_type": "ImportSpecError",
-                        "error_message": f"Cannot create import spec for {fpath}",
-                        "fixable": True,
+                        "file": str(path), "error_type": details["error_type"] or "ImportError",
+                        "error_message": details["error_line"] or import_output,
+                        "traceback_details": details, "fixable": True,
                     })
-            except Exception as e:
-                errors.append({
-                    "file": fpath,
-                    "error_type": "ImportCheckError",
-                    "error_message": str(e),
-                    "fixable": True,
-                })
-        
-        return {
-            "status": "PASS" if not errors else "FAIL",
-            "errors": errors,
-            "files_checked": files_checked,
-        }
+            except subprocess.TimeoutExpired as exc:
+                errors.append({"file": str(path), "error_type": "ImportTimeout",
+                               "error_message": str(exc), "fixable": True})
+            except OSError as exc:
+                errors.append({"file": str(path), "error_type": type(exc).__name__,
+                               "error_message": str(exc), "fixable": True})
+        return {"status": "FAIL" if errors else "PASS", "errors": errors,
+                "files_checked": checked, "skipped_checks": skipped}
 
-    # ════════════════════════════════════════
-    # 辅助
-    # ════════════════════════════════════════
+    @staticmethod
+    def _has_unguarded_execution(tree) -> bool:
+        for node in tree.body:
+            if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+                return True
+            if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                if node.value and any(isinstance(n, ast.Call) for n in ast.walk(node.value)):
+                    return True
+            if isinstance(node, (ast.For, ast.While, ast.With, ast.AsyncWith, ast.Try)):
+                return True
+            if isinstance(node, ast.If):
+                test = node.test
+                is_main_guard = (
+                    isinstance(test, ast.Compare) and isinstance(test.left, ast.Name)
+                    and test.left.id == "__name__" and len(test.ops) == 1
+                    and isinstance(test.ops[0], ast.Eq)
+                    and len(test.comparators) == 1
+                    and isinstance(test.comparators[0], ast.Constant)
+                    and test.comparators[0].value == "__main__"
+                    and not node.orelse
+                )
+                if not is_main_guard and any(isinstance(n, ast.Call) for n in ast.walk(node)):
+                    return True
+        return False
 
     def _build_env(self) -> dict:
-        """构建环境变量"""
         env = os.environ.copy()
         env["PYTHONUNBUFFERED"] = "1"
-        env["CUDA_LAUNCH_BLOCKING"] = "1"
         env["TOKENIZERS_PARALLELISM"] = "false"
         return env
 
     @staticmethod
+    def _classify_error(error_msg: str, traceback_details: dict) -> str:
+        return "UNKNOWN"
+
+    @staticmethod
+    def _is_fixable(error_category: str, traceback_details: dict,
+                    returncode: Optional[int] = None) -> bool:
+        return returncode not in (134, 137, 139, -signal.SIGKILL, -signal.SIGSEGV, -signal.SIGABRT)
+
+    @staticmethod
     def _extract_missing_package(error_msg: str) -> Optional[str]:
-        """从错误信息中提取缺失的包名"""
-        patterns = [
-            r"ModuleNotFoundError: No module named ['\"](.+?)['\"]",
-            r"ImportError: No module named ['\"](.+?)['\"]",
-            r"cannot import name ['\"](.+?)['\"]",
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, error_msg)
-            if match:
-                return match.group(1).split('.')[0]
-        return None
+        match = re.search(r"(?:ModuleNotFoundError|ImportError): No module named ['\"]([^'\"]+)", error_msg)
+        return match.group(1).split(".")[0] if match else None

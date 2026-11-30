@@ -60,12 +60,15 @@ class IterativeMemory:
         """
         self.project_root = project_root
         self.log_dir = Path(log_dir)
-        self.source_files = source_files or [
+        configured_files = source_files or [
             "models.py", "modules.py", "trainers.py", "datasets.py",
             "utils.py", "error_case_extractor.py", "surprise_eval.py",
             "run_finetune_full.py",
         ]
         
+        self.source_file_map = dict(configured_files) if isinstance(configured_files, dict) else {name: name for name in configured_files}
+        self.source_files = list(self.source_file_map)
+
         # 快照目录: 保存每轮迭代时的源码文件副本
         self.snapshot_dir = self.log_dir / "source_snapshots"
         self.snapshot_dir.mkdir(parents=True, exist_ok=True)
@@ -110,6 +113,7 @@ class IterativeMemory:
             src_path = self._find_source_file(file_key)
             if src_path and os.path.exists(src_path):
                 dst_path = snapshot_subdir / file_key
+                dst_path.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src_path, dst_path)
                 saved_files[file_key] = {
                     "src_path": src_path,
@@ -200,7 +204,8 @@ class IterativeMemory:
     def record_modification(self, iteration: int, structural_changes: List[Dict],
                             apply_result: Dict, metrics_before: Dict,
                             metrics_after: Optional[Dict] = None,
-                            note: Optional[str] = None) -> Dict:
+                            note: Optional[str] = None,
+                            transaction_id: Optional[str] = None) -> Dict:
         """
         记录一次完整的结构修改因果链
         
@@ -211,6 +216,7 @@ class IterativeMemory:
             metrics_before: 修改前的评估指标
             metrics_after: 修改后重训练的评估指标 (可能为None，如果重训练失败)
             note: 可选的备注信息 (如"Code fix round 1 for phase_train")
+            transaction_id: 实验事务标识，区分同一轮中的基线修复和不同候选
         
         Returns:
             Dict: 完整的修改记录
@@ -245,6 +251,7 @@ class IterativeMemory:
 
         record = {
             "iteration": iteration,
+            "transaction_id": transaction_id,
             "timestamp": datetime.now().isoformat(),
             # 修改内容
             "structural_changes": structural_changes,
@@ -280,7 +287,8 @@ class IterativeMemory:
         return record
 
     def record_rollback(self, iteration: int, reason: str,
-                        rollback_to_iteration: Optional[int] = None) -> None:
+                        rollback_to_iteration: Optional[int] = None,
+                        transaction_id: Optional[str] = None) -> None:
         """
         记录一次回滚操作
         
@@ -291,9 +299,12 @@ class IterativeMemory:
             iteration: 被回滚的迭代编号
             reason: 回滚原因
             rollback_to_iteration: 回滚到的迭代编号 (如果执行了源码恢复)
+            transaction_id: 指定时仅撤销该事务；省略时保持按 iteration 匹配的旧行为
         """
         for record in self.modification_records:
-            if record.get("iteration") == iteration:
+            matches = (record.get("transaction_id") == transaction_id
+                       if transaction_id is not None else record.get("iteration") == iteration)
+            if matches:
                 record["rolled_back"] = True
                 record["rollback_reason"] = reason
                 if rollback_to_iteration is not None:
@@ -301,7 +312,6 @@ class IterativeMemory:
                 # 更新效果评估
                 record["effect_summary"]["overall"] = "ROLLBACK"
                 record["effect_summary"]["note"] = f"回滚原因: {reason}"
-                break
         
         # 持久化更新
         self._rewrite_all_records()
@@ -491,113 +501,27 @@ class IterativeMemory:
     # 智能源码上下文 (替代截断方案)
     # ════════════════════════════════════════
 
-    def build_smart_source_context(self, include_files: List[str] = None,
-                                   max_total_chars: int = 15000) -> str:
-        """
-        构建智能源码上下文 — 确保 SEARCH/REPLACE 可用
-        
-        ⚠ 核心设计原则: LLM 生成 SEARCH/REPLACE 编辑时需要看到精确的源码文本!
-        截断或总结化的源码会导致 LLM 无法生成匹配的 search 文本, 从而编辑失败。
-        
-        策略 (v2 — SEARCH/REPLACE 兼容):
-        1. 训练脚本 (run_*.py) 和 argparse 文件 → 必须完整展示, 不截断
-        2. 最近修改过的文件 → 展示修改区域 + 其上下文
-        3. 核心模型文件 (models.py, modules.py) → 完整展示 (不超过限制)
-        4. 其他文件 → 完整展示优先, 如果超过限制才签名化
-        5. 总长度不超过 max_total_chars
-        
-        Args:
-            include_files: 要包含的文件列表
-            max_total_chars: 最大总字符数
-        
-        Returns:
-            str: 格式化的源码上下文
-        """
-        include_files = include_files or self.source_files
+    def build_smart_source_context(self, include_files=None, max_total_chars=15000):
+        """Return whole source files within budget; omitted files must be queried."""
+        if max_total_chars <= 0:
+            return ""
+        footer = "\n未完整展示的文件必须先查询再修改；不要猜测 SEARCH 原文。\n"
         parts = []
-        remaining_chars = max_total_chars
-        
-        # ── 优先级排序 (v2): 不可截断的文件优先 ──
-        # 训练脚本和 argparse 文件必须完整展示, 否则 LLM 无法生成精确的 SEARCH/REPLACE
-        priority_files = self._sort_files_by_display_priority(include_files)
-        
-        # ── 两阶段分配策略 ──
-        # Phase 1: 完整展示不可截断的文件 (训练脚本 + argparse + 最近修改的)
-        # Phase 2: 完整展示其他文件 (如果空间够) 或签名化展示
-        
-        shown_files = []
-        omitted_files = []
-        
-        for file_key in priority_files:
-            content = self._get_current_source(file_key)
-            if not content:
+        remaining = max(0, max_total_chars - len(footer))
+        files = list(include_files or self.source_files)
+        files.sort(key=lambda name: (name not in ("models.py", "modules.py"), name))
+        for name in files:
+            content = self._get_current_source(name)
+            if content is None:
                 continue
-            
-            # 判断文件类型: 是否是不可截断的
-            is_indispensable = self._is_indispensable_file(file_key, content)
-            
-            # 判断文件是否被修改过
-            is_modified, modified_regions = self._detect_modified_regions(file_key)
-            
-            if is_indispensable:
-                # ── 不可截断文件: 必须完整展示 ──
-                # 训练脚本 (run_*.py)、包含 argparse 的文件 — LLM 必须
-                # 看到精确文本才能生成有效的 SEARCH/REPLACE
-                needed_chars = len(content) + 200  # markdown 包裹开销
-                if needed_chars <= remaining_chars:
-                    file_section = f"### 文件: {file_key} (完整展示 — 不可截断)\n```python\n{content}\n```\n\n"
-                    parts.append(file_section)
-                    remaining_chars -= len(file_section)
-                    shown_files.append(file_key)
-                else:
-                    # 空间不够 — 仍然完整展示, 但警告 LLM
-                    logger.warning(f"Indispensable file {file_key} ({len(content)} chars) "
-                                   f"exceeds remaining budget ({remaining_chars} chars)")
-                    file_section = f"### 文件: {file_key} (完整展示 — ⚠ 超出预算但仍展示)\n```python\n{content}\n```\n\n"
-                    parts.append(file_section)
-                    remaining_chars = max(0, remaining_chars - len(file_section))
-                    shown_files.append(file_key)
-            elif is_modified and modified_regions:
-                # ── 已修改文件: 展示修改区域 ──
-                file_section = self._build_modified_file_context(
-                    file_key, content, modified_regions, remaining_chars
-                )
-                parts.append(file_section)
-                remaining_chars -= len(file_section)
-                shown_files.append(file_key)
-            else:
-                # ── 其他文件: 完整展示优先 ──
-                if len(content) <= remaining_chars - 200:
-                    file_section = f"### 文件: {file_key} (原始版本，未修改)\n```python\n{content}\n```\n\n"
-                    parts.append(file_section)
-                    remaining_chars -= len(file_section)
-                    shown_files.append(file_key)
-                else:
-                    # 文件太长 → 签名化展示
-                    file_section = self._build_unmodified_file_summary(
-                        file_key, content, remaining_chars
-                    )
-                    if file_section:
-                        parts.append(file_section)
-                        remaining_chars -= len(file_section)
-                        shown_files.append(file_key)
-                    else:
-                        omitted_files.append(file_key)
-        
-        # ── 添加 SEARCH/REPLACE 使用提示 ──
-        parts.append(
-            "\n⚠ **SEARCH/REPLACE 编辑注意**: 你的 edits 中的 search 文本必须与上面展示的源码"
-            "**完全精确匹配** (包括空格、引号、换行)。不要猜测或凭记忆编写 search 文本 — "
-            "直接复制上面展示的源码内容作为 search 文本!\n"
-        )
-        
-        # ── 被省略的文件列表 ──
-        omitted = [f for f in priority_files if f not in shown_files]
-        if omitted:
-            parts.append(f"\n⚠ 以下文件因空间限制未完整展示: {', '.join(omitted)}\n")
-            parts.append("如需修改这些文件，请先请求系统展示其完整内容。\n")
-        
-        return "\n".join(parts)
+            section = f"### {name} (完整源码)\n```python\n{content}\n```\n"
+            if len(section) > remaining:
+                section = f"### {name}: {len(content)} 字符；请按函数或行范围查询。\n"
+            if len(section) <= remaining:
+                parts.append(section)
+                remaining -= len(section)
+        body = "".join(parts)
+        return body + footer if len(body) + len(footer) <= max_total_chars else body
 
     def _is_indispensable_file(self, file_key: str, content: str) -> bool:
         """
@@ -687,9 +611,10 @@ class IterativeMemory:
         if file_key in self._file_path_cache:
             return self._file_path_cache[file_key]
         
+        relative_path = self.source_file_map.get(file_key, file_key)
         candidates = [
-            os.path.join(self.project_root, file_key),
-            os.path.join(self.project_root, "Recmodel", file_key),
+            os.path.join(self.project_root, relative_path),
+            os.path.join(self.project_root, "Recmodel", relative_path),
         ]
         
         for path in candidates:

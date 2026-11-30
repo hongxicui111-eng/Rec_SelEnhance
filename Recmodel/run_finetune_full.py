@@ -7,6 +7,8 @@ import numpy as np
 import random
 import torch
 import argparse
+import ast
+import json
 
 from torch.utils.data import DataLoader, RandomSampler, SequentialSampler
 
@@ -23,6 +25,12 @@ def main():
     parser.add_argument('--output_dir', default='output/', type=str)
     parser.add_argument('--data_name', default='Beauty', type=str)
     parser.add_argument('--do_eval', action='store_true')
+    parser.add_argument('--eval_split', choices=['validation', 'test'], default='validation')
+    parser.add_argument('--checkpoint_path', default=None,
+                        help='Existing checkpoint required with --do_eval')
+    parser.add_argument('--num_workers', type=int, default=0)
+    parser.add_argument('--item_size', type=int, default=None,
+                        help='Fixed catalog size including padding/reserved IDs')
     parser.add_argument('--ckp', default=0, type=int, help="pretrain epochs 10, 20, 30...")
     parser.add_argument('--num_split', type=int, help='number of split', default=6)
 
@@ -66,27 +74,45 @@ def main():
     parser.add_argument("--tau", type=float, default=0.1, help="Temperature coefficient for contrastive loss")
     parser.add_argument("--margin", type=float, default=1.0, help="Margin for triplet or hinge-based loss")
     args = parser.parse_args()
+    if args.do_eval and not args.checkpoint_path:
+        parser.error('--do_eval requires --checkpoint_path')
 
     set_seed(args.seed)
     check_path(args.output_dir)
 
 
     # os.environ["CUDA_VISIBLE_DEVICES"] = args.gpu_id
-    args.cuda_condition = True
+    args.cuda_condition = torch.cuda.is_available() and not args.no_cuda
+    args.no_cuda = not args.cuda_condition
 
-    args.data_file = args.data_dir + args.data_name
+    args.data_file = os.path.join(args.data_dir, args.data_name)
 
     item_size = 0
-    args.data_file = args.data_dir + args.data_name
+    args.data_file = os.path.join(args.data_dir, args.data_name)
     train_data, max_item, _ = get_user_seqs(args.data_file + "_train.txt")
     item_size = max(item_size, max_item)
     valid_data, max_item, _ = get_user_seqs(args.data_file + "_val.txt")
     item_size = max(item_size, max_item)
-    test_data, max_item, _ = get_user_seqs(args.data_file + "_test.txt")
-    item_size = max(item_size, max_item)
-    args.item_size = item_size + 2
+    test_data = None
+    if args.eval_split == 'test':
+        test_data, max_item, _ = get_user_seqs(args.data_file + "_test.txt")
+        item_size = max(item_size, max_item)
+    checkpoint_state = None
+    if args.do_eval:
+        checkpoint_state = torch.load(args.checkpoint_path, map_location='cpu')
+        embedding = checkpoint_state.get('item_embeddings.weight')
+        if embedding is None:
+            raise ValueError('Checkpoint has no item_embeddings.weight; cannot determine its catalog')
+        args.item_size = int(embedding.shape[0])
+        if item_size >= args.item_size - 1:
+            raise ValueError('Evaluation data contains IDs outside the checkpoint catalog; '
+                             'use a fixed catalog mapping or explicit unknown-item preprocessing')
+    else:
+        args.item_size = args.item_size or item_size + 2
+        if args.item_size < item_size + 2:
+            raise ValueError('--item_size is smaller than the training/validation catalog')
     valid_matrix = generate_rating_matrix(valid_data, args.item_size)
-    test_matrix = generate_rating_matrix(test_data, args.item_size)
+    test_matrix = generate_rating_matrix(test_data, args.item_size) if test_data is not None else None
 
     # save model args
     args_str = f'{args.backbone}-{args.data_name}-{args.ckp}'
@@ -100,7 +126,7 @@ def main():
 
     # save model
     checkpoint = args_str + str(time_stmp) + '.pt'
-    args.checkpoint_path = os.path.join(args.output_dir, checkpoint)
+    args.checkpoint_path = args.checkpoint_path or os.path.join(args.output_dir, checkpoint)
 
     neg_sampler_dict = {
         'Uniform': SRDataset,
@@ -110,15 +136,17 @@ def main():
     print("neg_sampler: ", args.neg_sampler)
     train_dataset = neg_sampler_dict[args.neg_sampler](args, train_data)
     train_sampler = RandomSampler(train_dataset)
-    train_dataloader = DataLoader(train_dataset, sampler=train_sampler, batch_size=args.batch_size, num_workers=8)
+    train_dataloader = DataLoader(train_dataset, sampler=train_sampler, batch_size=args.batch_size, num_workers=args.num_workers)
 
     eval_dataset = neg_sampler_dict[args.neg_sampler](args, valid_data)
     eval_sampler = SequentialSampler(eval_dataset)
-    eval_dataloader = DataLoader(eval_dataset, sampler=eval_sampler, batch_size=args.batch_size, num_workers=8)
+    eval_dataloader = DataLoader(eval_dataset, sampler=eval_sampler, batch_size=args.batch_size, num_workers=args.num_workers)
 
-    test_dataset = neg_sampler_dict[args.neg_sampler](args, test_data)
-    test_sampler = SequentialSampler(test_dataset)
-    test_dataloader = DataLoader(test_dataset, sampler=test_sampler, batch_size=args.batch_size)
+    test_dataloader = None
+    if test_data is not None:
+        test_dataset = neg_sampler_dict[args.neg_sampler](args, test_data)
+        test_sampler = SequentialSampler(test_dataset)
+        test_dataloader = DataLoader(test_dataset, sampler=test_sampler, batch_size=args.batch_size)
 
     model = SASRec(args=args)
 
@@ -126,11 +154,9 @@ def main():
                               test_dataloader, args)
 
 
+    Epoch = 0
     if args.do_eval:
-        trainer.load(args.checkpoint_path)
-        print(f'Load model from {args.checkpoint_path} for test!')
-        trainer.args.train_matrix = test_matrix
-        scores, result_info = trainer.test(0, full_sort=True)
+        trainer.model.load_state_dict(checkpoint_state)
 
     else:
         Epoch = 0
@@ -146,11 +172,15 @@ def main():
                 break
             Epoch = epoch
             
-        trainer.args.train_matrix = test_matrix
-        print('---------------Change to test_rating_matrix!-------------------')
         # load the best model
-        trainer.model.load_state_dict(torch.load(args.checkpoint_path))
+        trainer.model.load_state_dict(torch.load(args.checkpoint_path, map_location='cpu'))
+
+    if args.eval_split == 'test':
+        trainer.args.train_matrix = test_matrix
         scores, result_info = trainer.test(0, full_sort=True)
+    else:
+        trainer.args.train_matrix = valid_matrix
+        scores, result_info = trainer.valid(Epoch, full_sort=True)
 
     print(args_str)
     print(result_info)
@@ -158,4 +188,14 @@ def main():
     with open(args.log_file, 'a') as f:
         f.write(args_str + '\n')
         f.write(result_info + '\n')
-main()
+    raw_metrics = ast.literal_eval(result_info)
+    metrics = {key: float(value) for key, value in raw_metrics.items()
+               if '@' in key or key.startswith(('NDCG_', 'HR_', 'MRR_'))}
+    print('AGENT_RESULT: ' + json.dumps({
+        'completed': True, 'split': args.eval_split, 'metrics': metrics,
+        'checkpoint_path': os.path.abspath(args.checkpoint_path),
+    }, allow_nan=False), flush=True)
+
+
+if __name__ == '__main__':
+    main()

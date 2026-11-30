@@ -32,10 +32,8 @@ result_old = StructureApplier.clean_new_code(argparse_search_text)
 print(f"  clean_new_code 输入: {len(argparse_search_text)} chars, {argparse_search_text.count(chr(10))+1} lines")
 print(f"  clean_new_code 输出: {len(result_old)} chars, {result_old.count(chr(10))+1} lines")
 print(f"  输出内容: '{result_old[:100]}'")
-if result_old.strip() == "":
-    print("  ❌ Bug A 未修复: clean_new_code 将 argparse 参数行全部清空!")
-else:
-    print("  ⚠️  clean_new_code 仍有副作用 (但不再全部清空)")
+assert result_old == argparse_search_text, "Code cleaning must preserve calls and indentation"
+print("  ✅ clean_new_code 完整保留 argparse 参数行和缩进")
 
 # 新方法: _clean_markdown_wrapper (从 core.py 导入)
 # 因为 _clean_markdown_wrapper 是 SelfEvolveCore 的方法, 我们手动实现其逻辑
@@ -86,7 +84,7 @@ if has_method:
         print(f"  _normalize_whitespace 调用成功!")
         print(f"  输入: '{test_text}'")
         print(f"  输出: '{result}'")
-        expected = "line1\n\nline2\n\nline3"
+        expected = "  line1\n\n  line2\n\n  line3"
         if result == expected:
             print("  ✅ Bug B 已修复: _normalize_whitespace 方法正常工作!")
         else:
@@ -98,7 +96,7 @@ if has_method:
 else:
     print("  ❌ Bug B 未修复: _normalize_whitespace 方法不存在!")
 
-# 测试 _strip_whitespace_match (Level 2 空白匹配)
+# 非精确匹配只能提供诊断，不能自动应用修改。
 content = """def foo():
     x = 1
 
@@ -115,13 +113,10 @@ search_text = """def foo():
 
 try:
     result_content, method = applier._str_replace(content, search_text, "def bar():\n    return 42")
-    print(f"  _str_replace Level 2 测试: method={method}")
-    if method == "whitespace_match":
-        print("  ✅ Bug B 已修复: Level 2 空白匹配正常工作!")
-    elif method == "exact_match":
-        print("  ⚠️  精确匹配优先 (Level 2 没机会执行, 但方法可调用)")
-    else:
-        print(f"  ⚠️  匹配方法: {method}")
+    print(f"  _str_replace 非精确匹配测试: method={method}")
+    assert result_content is None, "Non-exact SEARCH must not modify source"
+    assert applier._last_match_diagnostic, "Rejected SEARCH must provide diagnostic context"
+    print("  ✅ 非精确 SEARCH 被拒绝，保留诊断供下一轮精确修复")
 except AttributeError as e:
     print(f"  ❌ Bug B 未修复: Level 2 空白匹配崩溃: AttributeError: {e}")
 
@@ -262,24 +257,17 @@ if replace_cleaned.count('parser.add_argument') == 6:
 else:
     print(f"    ❌ replace 文本被破坏 (期望 6 行, 实际 {replace_cleaned.count('parser.add_argument')} 行)")
 
-# Step 2: 用 _str_replace 三级匹配
+# Step 2: 用 _str_replace 唯一精确匹配
 result_content, method = applier._str_replace(mock_file_content, search_cleaned, replace_cleaned)
 print(f"  Step 2 (_str_replace): method={method}")
 
-if method != "failed" and "--tau" in result_content and "--margin" in result_content:
+if result_content is not None and "--tau" in result_content and "--margin" in result_content:
     print("  ✅ 综合测试成功: argparse 参数添加完整流程正常!")
     print(f"    修改后文件中 --tau: {'--tau' in result_content}")
     print(f"    修改后文件中 --margin: {'--margin' in result_content}")
 else:
     print(f"  ❌ 综合测试失败: method={method}, 结果可能不正确")
-    if method == "failed":
-        # 尝试 Level 4 智能插入回退
-        result_content2, method2 = applier._smart_insert_fallback(
-            mock_file_content, search_cleaned, replace_cleaned, mock_file_content
-        )
-        print(f"    Level 4 smart_insert_fallback: method={method2}")
-        if method2 != "failed" and "--tau" in result_content2 and "--margin" in result_content2:
-            print("    ✅ Level 4 回退成功!")
+    raise AssertionError("The unique exact SEARCH should apply without guessed insertion")
 
 print()
 print("=" * 60)

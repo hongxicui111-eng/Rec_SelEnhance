@@ -3,6 +3,9 @@
 对应 Self-EvolveRec: 方向性反馈验证环
 """
 import logging
+import math
+import re
+from copy import deepcopy
 from typing import Optional
 
 logger = logging.getLogger("rec_self_evolve.quality_guard")
@@ -28,6 +31,7 @@ class EvolutionQualityGuard:
         self.best_index = -1       # 历史最优轮次
         self.best_metrics = {}     # 历史最优指标
         self.best_config = None    # 历史最优配置
+        self._strategy_index = 0
 
     def update(self, iteration: int, metrics: dict, config: Optional[dict] = None):
         """
@@ -40,19 +44,23 @@ class EvolutionQualityGuard:
             "strategy": str (可选),
         }
         """
-        entry = {"iteration": iteration, "metrics": metrics, "config": config}
-        self.history.append(entry)
-
         # ---- 更新最优 ----
         current_value = self._get_primary_value(metrics)
+        if current_value is None:
+            return {
+                "action": "INVALID_METRICS",
+                "reason": f"Missing, ambiguous or non-finite primary metric: {self.primary_metric}",
+            }
+        entry = {"iteration": iteration, "metrics": deepcopy(metrics), "config": deepcopy(config)}
+        self.history.append(entry)
         best_value = self._get_primary_value(self.best_metrics)
 
         if current_value is not None and (
             best_value is None or current_value > best_value
         ):
             self.best_index = iteration
-            self.best_metrics = metrics
-            self.best_config = config
+            self.best_metrics = deepcopy(metrics)
+            self.best_config = deepcopy(config)
             logger.info(f"New best at iteration {iteration}: {self._format_metrics(metrics)}")
 
         # ---- 需要足够历史才能做决策 ----
@@ -75,6 +83,7 @@ class EvolutionQualityGuard:
         if plateau:
             logger.info(f"Plateau detected: {plateau['reason']}")
             new_strategy = self._select_next_strategy()
+            entry["strategy"] = new_strategy
             return {
                 "action": "SWITCH_STRATEGY",
                 "reason": plateau["reason"],
@@ -107,7 +116,7 @@ class EvolutionQualityGuard:
         avg_recent = sum(recent_values) / len(recent_values)
         avg_before = sum(before_values) / len(before_values)
 
-        if avg_recent < avg_before * self.degrade_threshold:
+        if avg_before > 0 and avg_recent < avg_before * self.degrade_threshold:
             return {
                 "type": "degradation",
                 "reason": f"指标退化: 近3轮均值 {avg_recent:.4f} < 前3轮均值 {avg_before:.4f} × {self.degrade_threshold} (下降 {(1 - avg_recent / avg_before) * 100:.1f}%)",
@@ -140,8 +149,8 @@ class EvolutionQualityGuard:
         for i in range(1, len(recent)):
             v_curr = self._get_primary_value(recent[i]["metrics"])
             v_prev = self._get_primary_value(recent[i - 1]["metrics"])
-            if v_curr is not None and v_prev is not None and v_prev > 0:
-                improvements.append((v_curr - v_prev) / v_prev)
+            if v_curr is not None and v_prev is not None:
+                improvements.append((v_curr - v_prev) / max(abs(v_prev), 1e-12))
 
         if not improvements:
             return None
@@ -164,31 +173,28 @@ class EvolutionQualityGuard:
         """根据当前状态选择下一个探索策略"""
         # 轮换策略
         modes = ["aggressive", "explorative", "conservative", "focused"]
-        used_count = sum(1 for h in self.history if h.get("strategy"))
-        return modes[used_count % len(modes)]
+        strategy = modes[self._strategy_index % len(modes)]
+        self._strategy_index += 1
+        return strategy
 
     def _get_primary_value(self, metrics: dict) -> Optional[float]:
-        """获取主指标的值"""
-        if not metrics:
+        """Read the configured metric only; never substitute loss or another cutoff."""
+        if not isinstance(metrics, dict):
             return None
+        key = self._normalize_metric_key(self.primary_metric)
+        candidates = [value for name, value in metrics.items()
+                      if self._normalize_metric_key(name) == key]
+        if len(candidates) != 1 or isinstance(candidates[0], bool):
+            return None
+        try:
+            value = float(candidates[0])
+        except (ValueError, TypeError, OverflowError):
+            return None
+        return value if math.isfinite(value) else None
 
-        # 尝试多种可能的键名
-        for key in [self.primary_metric, "ndcg", "hr", "auc", "recall"]:
-            if key in metrics:
-                return float(metrics[key])
-            # 模糊匹配
-            for mkey in metrics:
-                if key in mkey.lower():
-                    return float(metrics[mkey])
-
-        # 任意非空指标
-        for v in metrics.values():
-            try:
-                return float(v)
-            except (ValueError, TypeError):
-                continue
-
-        return None
+    @staticmethod
+    def _normalize_metric_key(name) -> str:
+        return re.sub(r"[^a-z0-9]", "", str(name).casefold())
 
     @staticmethod
     def _format_metrics(metrics: dict) -> str:
@@ -201,10 +207,10 @@ class EvolutionQualityGuard:
         if not self.history:
             return {"status": "no_data"}
         return {
-            "total_iterations": len(self.history),
+            "total_iterations": sum(entry["iteration"] >= 0 for entry in self.history),
             "best_iteration": self.best_index,
-            "best_metrics": self.best_metrics,
-            "latest_metrics": self.history[-1]["metrics"],
+            "best_metrics": deepcopy(self.best_metrics),
+            "latest_metrics": deepcopy(self.history[-1]["metrics"]),
         }
 
 
@@ -227,8 +233,10 @@ class SafetyGuardrails:
         """检查指标是否违反护栏"""
         violations = []
         for metric_name, thresholds in self.rules.items():
-            current = metrics.get(metric_name)
+            reader = EvolutionQualityGuard(primary_metric=metric_name)
+            current = reader._get_primary_value(metrics)
             if current is None:
+                violations.append(f"{metric_name}: missing, ambiguous or non-finite metric")
                 continue
 
             if "min" in thresholds and current < thresholds["min"]:
@@ -238,8 +246,8 @@ class SafetyGuardrails:
 
             # 对比 baseline 的回退限制
             if baseline and "regression_limit" in thresholds:
-                base_val = baseline.get(metric_name)
-                if base_val and current < base_val * (1 - thresholds["regression_limit"]):
+                base_val = reader._get_primary_value(baseline)
+                if base_val is not None and current < base_val * (1 - thresholds["regression_limit"]):
                     violations.append(
                         f"{metric_name} regression: {base_val} → {current} "
                         f"(limit: {thresholds['regression_limit']})"

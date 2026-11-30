@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+import math
 from typing import Optional, List, Dict, Any, Tuple
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
@@ -58,7 +59,12 @@ class ProgramDatabase:
         num_islands: int = 4,
         migration_interval: int = 5,
         migration_rate: float = 0.1,
+        primary_metric: str = "ndcg",
     ):
+        if num_islands < 1 or population_size < num_islands or migration_interval < 1:
+            raise ValueError("Require positive islands/migration interval and population_size >= num_islands")
+        if not 0 <= migration_rate <= 1:
+            raise ValueError("migration_rate must be between zero and one")
         self.population_size = population_size
         self.num_islands = num_islands
         self.migration_interval = migration_interval
@@ -78,7 +84,7 @@ class ProgramDatabase:
         
         # 最佳程序追踪
         self.best_program_id: Optional[str] = None
-        self.best_metric = "ndcg"  # 默认追踪 NDCG
+        self.best_metric = primary_metric
         
         # 迭代计数
         self.last_iteration = 0
@@ -90,6 +96,8 @@ class ProgramDatabase:
         
     def add(self, program: Program, iteration: int = 0) -> None:
         """添加程序到数据库"""
+        if program.id in self.programs:
+            raise ValueError(f"Program already exists: {program.id}")
         self.programs[program.id] = program
         self.last_iteration = max(self.last_iteration, iteration)
         
@@ -110,6 +118,8 @@ class ProgramDatabase:
         
     def _update_best(self, program: Program) -> None:
         """更新最佳程序"""
+        if not math.isfinite(self.score(program)):
+            return
         if self.best_program_id is None:
             self.best_program_id = program.id
             return
@@ -120,12 +130,18 @@ class ProgramDatabase:
             return
             
         # 比较 metrics
-        current_score = program.metrics.get(self.best_metric, 0)
-        best_score = best_program.metrics.get(self.best_metric, 0)
+        current_score = self.score(program)
+        best_score = self.score(best_program)
         
         if current_score > best_score:
             self.best_program_id = program.id
             logger.info(f"New best program: {program.id} with {self.best_metric}={current_score}")
+
+    def score(self, program: Program, metric: Optional[str] = None) -> float:
+        """Read one explicit cutoff; absent/non-finite/ambiguous metrics cannot win."""
+        from .quality_guard import EvolutionQualityGuard
+        value = EvolutionQualityGuard(primary_metric=metric or self.best_metric)._get_primary_value(program.metrics)
+        return value if value is not None else float("-inf")
             
     def _maintain_island_size(self, island_idx: int) -> None:
         """维护 island 大小"""
@@ -134,7 +150,7 @@ class ProgramDatabase:
         if len(island) > self.population_size // self.num_islands:
             # 移除最差的程序
             island_programs = [
-                (pid, self.programs[pid].metrics.get(self.best_metric, 0))
+                (pid, self.score(self.programs[pid]))
                 for pid in island
             ]
             island_programs.sort(key=lambda x: x[1])  # 按分数升序
@@ -177,8 +193,9 @@ class ProgramDatabase:
         for pid in island:
             program = self.programs.get(pid)
             if program:
-                score = program.metrics.get(self.best_metric, 0)
-                candidates.append((pid, score))
+                score = self.score(program)
+                if math.isfinite(score):
+                    candidates.append((pid, score))
                 
         if not candidates:
             return None
@@ -206,8 +223,8 @@ class ProgramDatabase:
         
         # 从所有程序中选择表现最好的作为灵感
         all_programs = sorted(
-            self.programs.values(),
-            key=lambda p: p.metrics.get(self.best_metric, 0),
+            (p for p in self.programs.values() if math.isfinite(self.score(p))),
+            key=self.score,
             reverse=True
         )
         
@@ -233,7 +250,7 @@ class ProgramDatabase:
         
     def migrate_programs(self) -> None:
         """迁移程序到其他 island"""
-        if self.num_islands <= 1:
+        if self.num_islands <= 1 or self.migration_rate == 0:
             return
             
         # 计算迁移数量
@@ -247,7 +264,7 @@ class ProgramDatabase:
             
         # 选择要迁移的程序
         island_programs = [
-            (pid, self.programs[pid].metrics.get(self.best_metric, 0))
+            (pid, self.score(self.programs[pid]))
             for pid in island
         ]
         island_programs.sort(key=lambda x: x[1], reverse=True)
@@ -266,6 +283,7 @@ class ProgramDatabase:
             # 迁移
             island.remove(migrate_id)
             self.islands[target_island].append(migrate_id)
+            self._maintain_island_size(target_island)
             
             logger.debug(f"Migrated program {migrate_id} from island {self.current_island} to island {target_island}")
             
@@ -280,10 +298,8 @@ class ProgramDatabase:
         if not self.programs:
             return None
             
-        best = max(
-            self.programs.values(),
-            key=lambda p: p.metrics.get(metric, 0)
-        )
+        candidates = [p for p in self.programs.values() if math.isfinite(self.score(p, metric))]
+        best = max(candidates, key=lambda p: self.score(p, metric), default=None)
         
         return best
         
@@ -298,7 +314,7 @@ class ProgramDatabase:
             best_score = 0
             if island:
                 scores = [
-                    self.programs[pid].metrics.get(self.best_metric, 0)
+                    self.score(self.programs[pid])
                     for pid in island if pid in self.programs
                 ]
                 if scores:
@@ -311,6 +327,7 @@ class ProgramDatabase:
             
     def save(self, checkpoint_dir: str, iteration: int) -> None:
         """保存 checkpoint"""
+        self.last_iteration = max(self.last_iteration, iteration)
         os.makedirs(checkpoint_dir, exist_ok=True)
         
         # 保存程序
@@ -324,6 +341,8 @@ class ProgramDatabase:
                 idea_dict = program.idea.model_dump()
             elif hasattr(program.idea, '__dict__'):
                 idea_dict = program.idea.__dict__
+            elif isinstance(program.idea, dict):
+                idea_dict = program.idea
                 
             programs_data.append({
                 'id': program.id,
@@ -335,6 +354,8 @@ class ProgramDatabase:
                 'iteration_found': program.iteration_found,
                 'report': program.report,
                 'metadata': program.metadata,
+                'evolution_history': [asdict(idea) if hasattr(idea, '__dataclass_fields__') else idea
+                                      for idea in program.evolution_history],
                 'timestamp': program.timestamp,
             })
             
@@ -344,6 +365,12 @@ class ProgramDatabase:
         # 保存 island 状态
         island_file = os.path.join(checkpoint_dir, "islands.json")
         island_data = {
+            'version': 2,
+            'population_size': self.population_size,
+            'num_islands': self.num_islands,
+            'migration_interval': self.migration_interval,
+            'migration_rate': self.migration_rate,
+            'primary_metric': self.best_metric,
             'islands': self.islands,
             'current_island': self.current_island,
             'island_generation': self.island_generation,
@@ -361,20 +388,29 @@ class ProgramDatabase:
         island_file = os.path.join(checkpoint_dir, "islands.json")
         
         if not os.path.exists(island_file):
-            logger.warning(f"No checkpoint found at {checkpoint_dir}")
-            return 0
+            raise FileNotFoundError(f"No checkpoint found at {checkpoint_dir}")
             
         with open(island_file, 'r', encoding='utf-8') as f:
             island_data = json.load(f)
             
-        self.islands = island_data.get('islands', {i: [] for i in range(self.num_islands)})
+        if island_data.get('version') != 2:
+            raise ValueError("Legacy checkpoint has no verified experiment-state contract; start a fresh baseline")
+        self.population_size = int(island_data['population_size'])
+        self.num_islands = int(island_data['num_islands'])
+        self.migration_interval = int(island_data['migration_interval'])
+        self.migration_rate = float(island_data['migration_rate'])
+        self.best_metric = island_data['primary_metric']
+        self.islands = {int(k): list(v) for k, v in island_data['islands'].items()}
         self.current_island = island_data.get('current_island', 0)
-        self.island_generation = island_data.get('island_generation', {i: 0 for i in range(self.num_islands)})
+        self.island_generation = {int(k): int(v) for k, v in island_data['island_generation'].items()}
         self.best_program_id = island_data.get('best_program_id')
         self.last_iteration = island_data.get('last_iteration', 0)
         
         # 加载程序
         programs_file = os.path.join(checkpoint_dir, "programs.json")
+        if not os.path.exists(programs_file):
+            raise FileNotFoundError(programs_file)
+        self.programs = {}
         if os.path.exists(programs_file):
             with open(programs_file, 'r', encoding='utf-8') as f:
                 programs_data = json.load(f)
@@ -399,9 +435,19 @@ class ProgramDatabase:
                     iteration_found=data.get('iteration_found', 0),
                     report=data.get('report', ''),
                     metadata=data.get('metadata', {}),
+                    evolution_history=[IdeaData(**item) if isinstance(item, dict) and 'content' in item else item
+                                       for item in data.get('evolution_history', [])],
                     timestamp=data.get('timestamp', time.time()),
                 )
                 self.programs[program.id] = program
+
+        if set(self.islands) != set(range(self.num_islands)) or set(self.island_generation) != set(self.islands):
+            raise ValueError("Checkpoint island topology is invalid")
+        if self.current_island not in self.islands or any(
+                pid not in self.programs for ids in self.islands.values() for pid in ids):
+            raise ValueError("Checkpoint references missing islands/programs")
+        best = self.get_best_program()
+        self.best_program_id = best.id if best else None
                 
         logger.info(
             f"Loaded checkpoint from {checkpoint_dir}, "

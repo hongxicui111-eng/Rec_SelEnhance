@@ -24,6 +24,7 @@ import asyncio
 import json
 import os
 import sys
+import warnings
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -35,7 +36,7 @@ from agent.evolve_engine import EvolutionEngine
 from agent.llm_client import LLMClient
 
 
-def parse_args():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(
         description="RecSelfEvolve V2 — DeepEvolve-inspired 进化引擎",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -101,23 +102,27 @@ def parse_args():
     evolve_group.add_argument("--timeout", type=int, default=7200,
                               help="训练超时秒数 (默认: 7200)")
     evolve_group.add_argument("--strategy", default="balanced",
-                              choices=["balanced", "aggressive", "conservative",
-                                       "explorative", "focused"],
+                              choices=["balanced", "aggressive", "conservative", "explorative", "focused"],
                               help="初始探索策略")
+    evolve_group.add_argument("--primary-metric", default="NDCG@5",
+                              help="所有岛屿、基线及候选验证使用的同一主指标 (默认: NDCG@5)")
+    evolve_group.add_argument("--smoke-epochs", type=int, default=1,
+                              help="候选完整训练前的短训轮数，0禁用 (默认: 1)")
 
     # ---- Deep Research 配置 ----
     research_group = parser.add_argument_group("Deep Research 配置 (V2 新增)")
     research_group.add_argument("--max-research-reflect", type=int, default=3,
                                 help="Researcher 最大反思轮次 (默认: 3)")
     research_group.add_argument("--search-time-bias", type=float, default=0.5,
-                                help="搜索时间偏好 (0=随机, 1=最新) (默认: 0.5)")
+                                help="兼容参数；当前搜索实现不按时间重排，指定时会警告")
     research_group.add_argument("--disable-search", action="store_true",
                                 help="禁用网络搜索 (仅用 LLM 内部知识)")
 
     # ---- Coder 配置 ----
     coder_group = parser.add_argument_group("Coder 配置 (V2 新增)")
-    coder_group.add_argument("--max-coding-reflect", type=int, default=3,
-                             help="Coder 最大反思/调试轮次 (默认: 3)")
+    coder_group.add_argument("--max-code-query-rounds", "--max-coding-reflect", dest="max_coding_reflect",
+                             type=int, default=3,
+                             help="实现研究计划时最多查询代码的轮数 (默认: 3，之后输出提案)")
 
     # ---- Island Evolution 配置 ----
     island_group = parser.add_argument_group("Island Evolution 配置 (V2 新增)")
@@ -137,18 +142,12 @@ def parse_args():
     ckpt_group.add_argument("--resume-from", default=None,
                             help="从 checkpoint 目录恢复运行")
 
-    # ---- 惊喜评估配置 ----
-    surprise_group = parser.add_argument_group("惊喜评估配置")
-    surprise_group.add_argument("--item-text-map", default=None,
-                                help="物品 ID → 元数据映射文件路径")
-    surprise_group.add_argument("--surprise-topk", type=int, default=20,
-                                help="惊喜评估 Top-K 阈值")
-    surprise_group.add_argument("--num-wrong-cases", type=int, default=500,
-                                help="提取的错误案例数量")
-    surprise_group.add_argument("--num-train-subset", type=int, default=500,
-                                help="训练子集评估用户数量")
-    surprise_group.add_argument("--surprise-threshold", type=float, default=0.5,
-                                help="惊喜度阈值")
+    surprise_group = parser.add_argument_group("惊喜评估配置（兼容参数，V2 尚未运行独立案例分析阶段）")
+    surprise_group.add_argument("--item-text-map", default=None)
+    surprise_group.add_argument("--surprise-topk", type=int, default=20)
+    surprise_group.add_argument("--num-wrong-cases", type=int, default=500)
+    surprise_group.add_argument("--num-train-subset", type=int, default=500)
+    surprise_group.add_argument("--surprise-threshold", type=float, default=0.5)
 
     # ---- 日志与其他 ----
     parser.add_argument("--log-dir", default="logs_v2",
@@ -158,7 +157,14 @@ def parse_args():
     parser.add_argument("--check-llm", action="store_true",
                         help="仅检查 LLM 服务")
 
-    return parser.parse_args()
+    parsed = parser.parse_args(argv)
+    supplied = sys.argv[1:] if argv is None else argv
+    unsupported = ["--search-time-bias", "--item-text-map", "--surprise-topk",
+                   "--num-wrong-cases", "--num-train-subset", "--surprise-threshold"]
+    for flag in unsupported:
+        if any(token == flag or token.startswith(flag + "=") for token in supplied):
+            warnings.warn(f"{flag} 保留兼容，但当前 V2 流程尚未实现对应行为", UserWarning)
+    return parsed
 
 
 def build_config(args) -> AgentConfig:
@@ -193,10 +199,13 @@ def build_config(args) -> AgentConfig:
     # 进化控制
     config.max_iterations = args.iterations
     config.llm_temperature = args.researcher_temp
+    config.researcher_temperature = args.researcher_temp
+    config.coder_temperature = args.coder_temp
+    config.max_query_rounds = args.max_coding_reflect
+    config.primary_metric = args.primary_metric
+    config.smoke_epochs = args.smoke_epochs
     config.train_timeout = args.timeout
     config.log_dir = args.log_dir
-
-    # 惊喜评估配置
     config.item_text_map_path = args.item_text_map or ""
     config.surprise_eval_topk = args.surprise_topk
     config.num_wrong_case_samples = args.num_wrong_cases
@@ -210,8 +219,8 @@ def build_engine_config(args) -> dict:
     """构建 EvolutionEngine 专用配置"""
     return {
         "model": args.llm_model or os.environ.get("LLM_MODEL") or "Qwen2.5-72B-Instruct",
-        "llm_url": args.llm_url or os.environ.get("LLM_API_URL") or "http://localhost:8000/v1",
-        "llm_key": args.llm_key or os.environ.get("LLM_API_KEY") or "EMPTY",
+        "api_url": args.llm_url or os.environ.get("LLM_API_URL") or "http://localhost:8000/v1",
+        "api_key": args.llm_key or os.environ.get("LLM_API_KEY") or "EMPTY",
         "problem_name": f"{args.backbone}_{args.data}",
         "problem_description": (
             f"优化 {args.backbone} 序列推荐模型在 {args.data} 数据集上的表现。"
@@ -222,6 +231,8 @@ def build_engine_config(args) -> dict:
         "researcher_temperature": args.researcher_temp,
         "coder_temperature": args.coder_temp,
         "disable_search": args.disable_search,
+        "primary_metric": args.primary_metric,
+        "checkpoint_dir": os.path.abspath(os.path.join(args.log_dir, "checkpoints")),
     }
 
 
@@ -243,7 +254,8 @@ def print_config(args, config: AgentConfig):
     print(f"  Migration:    every {args.migration_interval} gen, rate {args.migration_rate}")
     print("-" * 60)
     print(f"  Researcher:   temp={args.researcher_temp}, reflect={args.max_research_reflect}")
-    print(f"  Coder:        temp={args.coder_temp}, reflect={args.max_coding_reflect}")
+    print(f"  Coder:        temp={args.coder_temp}, code query rounds={args.max_coding_reflect}")
+    print(f"  Primary:      {args.primary_metric}")
     print(f"  Deep Search:  {'DISABLED' if args.disable_search else 'ENABLED'}")
     print("-" * 60)
     print(f"  Checkpoint:   every {args.checkpoint_interval} iterations")
@@ -253,99 +265,71 @@ def print_config(args, config: AgentConfig):
 
 
 async def run_evolution(args, config: AgentConfig):
-    """运行 V2 进化流程"""
+    """Research on islands, execute candidates through the shared repair workflow."""
+    from agent.core import RecSelfEvolveAgent
+    from agent.v2_workflow import V2CandidateEvaluator
 
-    # 构建 engine 配置
-    engine_config = build_engine_config(args)
-
-    # 初始化 EvolutionEngine
+    config.project_root = os.path.abspath(config.project_root)
+    config.log_dir = os.path.abspath(config.log_dir)
+    agent = RecSelfEvolveAgent(config=config)
+    agent.current_strategy = {"explorative": "aggressive", "focused": "conservative"}.get(
+        args.strategy, args.strategy)
+    evaluator = V2CandidateEvaluator(agent, primary_metric=args.primary_metric,
+                                     query_rounds=args.max_coding_reflect)
     engine = EvolutionEngine(
-        config=engine_config,
-        project_root=config.project_root,
-        max_iterations=args.iterations,
-        max_research_reflect=args.max_research_reflect,
+        config=build_engine_config(args), project_root=config.project_root,
+        max_iterations=args.iterations, max_research_reflect=args.max_research_reflect,
         search_time_bias=args.search_time_bias,
-        max_coding_reflect=args.max_coding_reflect,
-        population_size=args.population_size,
-        num_islands=args.num_islands,
-        migration_interval=args.migration_interval,
-        migration_rate=args.migration_rate,
-        checkpoint_interval=args.checkpoint_interval,
+        max_coding_reflect=args.max_coding_reflect, population_size=args.population_size,
+        num_islands=args.num_islands, migration_interval=args.migration_interval,
+        migration_rate=args.migration_rate, checkpoint_interval=args.checkpoint_interval,
+        candidate_evaluator=evaluator,
     )
-
-    # 恢复 checkpoint
+    initial_program = None
     if args.resume_from:
         engine.database.load(args.resume_from)
-        print(f"已从 {args.resume_from} 恢复, 继续迭代 {engine.database.last_iteration}")
-
-    # 设置主题
-    query = (
-        f"优化 {args.backbone} 在 {args.data} 数据集上的序列推荐性能。"
-        f"目标是提升 NDCG@{args.surprise_topk} 和 Recall@{args.surprise_topk}。"
-    )
-    engine.update_topic(query)
-
-    # 读取初始代码
-    from agent.project_adapter import SeqRecAdapter
-
-    adapter = SeqRecAdapter(config)
-    initial_code = adapter.get_source_code_concat()
-
-    # 运行基线评估获取初始指标
-    print("\n[Step 0] 运行基线评估...")
-    from agent.train_runner import TrainRunner
-    runner = TrainRunner(config)
-    baseline_result = runner.run_train()
-
-    initial_metrics = {}
-    if baseline_result and baseline_result.get("metrics"):
-        initial_metrics = baseline_result["metrics"]
-        print(f"基线指标: {json.dumps(initial_metrics, ensure_ascii=False)}")
-
-    # 创建初始想法
-    initial_idea = IdeaData(
-        title=f"初始 {args.backbone}",
-        description=f"基于 {args.backbone} 的序列推荐模型",
-        content=f"标准 {args.backbone} 实现, hidden_size={args.hidden_size}",
-    )
-
-    # 运行进化
-    print("\n[进化开始]")
-    best = await engine.run(
-        initial_code=initial_code,
-        initial_idea=initial_idea,
-        initial_metrics=initial_metrics,
-    )
-
-    # 输出结果
-    if best:
-        print("\n" + "=" * 60)
-        print("  进化完成 — 最佳结果")
-        print("=" * 60)
-        print(f"  Program ID:  {best.id}")
-        print(f"  Iteration:   {best.iteration_found}")
-        print(f"  Metrics:     {json.dumps(best.metrics, ensure_ascii=False)}")
-        print(f"  Idea:        {best.idea.title}")
-        print("=" * 60)
-
-        # 保存结果摘要
-        os.makedirs(config.log_dir, exist_ok=True)
-        summary = {
-            "version": "v2",
-            "best_metrics": best.metrics,
-            "best_iteration": best.iteration_found,
-            "total_iterations": args.iterations,
-            "num_islands": args.num_islands,
-            "population_size": args.population_size,
-            "best_program_id": best.id,
-        }
-        summary_path = os.path.join(config.log_dir, "evolution_summary_v2.json")
-        with open(summary_path, "w") as f:
-            json.dump(summary, f, indent=2, ensure_ascii=False)
-        print(f"结果摘要: {summary_path}")
+        if engine.database.best_metric != args.primary_metric:
+            raise ValueError("Resume primary metric must match the saved checkpoint")
+        best = engine.database.get_best_program()
+        if best is None:
+            raise ValueError("Checkpoint contains no evaluated program")
+        evaluator.restore(best)
+        print(f"已恢复真实实验状态；完成轮次 {engine.database.last_iteration}，目标总轮次 {args.iterations}")
     else:
-        print("\n⚠ 进化未产出有效程序")
-
+        print("\n[Step 0] 运行并验证基线...")
+        initial_program = evaluator.baseline(IdeaData(
+            title=f"初始 {args.backbone}", description="通过真实训练及指标验证的基线",
+            content=f"{args.backbone} on {args.data}",
+        ))
+    engine.update_topic(
+        f"优化 {args.backbone} 在 {args.data} 数据集上的序列推荐性能；"
+        f"唯一用于候选比较的主指标是 {args.primary_metric}。"
+    )
+    try:
+        best = await engine.run(initial_program=initial_program)
+    finally:
+        # Also restore best after cancellation/exception. Never leave the last island's
+        # working copy installed merely because it happened to run last.
+        saved_best = engine.database.get_best_program()
+        if saved_best is not None:
+            evaluator.restore(saved_best)
+            engine._save_checkpoint(engine.database.last_iteration)
+    if best is not None:
+        summary = {
+            "version": "v2", "best_metrics": best.metrics,
+            "best_iteration": best.iteration_found,
+            "total_iterations": engine.database.last_iteration,
+            "num_islands": engine.database.num_islands,
+            "population_size": engine.database.population_size,
+            "primary_metric": engine.database.best_metric,
+            "best_program_id": best.id, "best_experiment": best.metadata,
+        }
+        os.makedirs(config.log_dir, exist_ok=True)
+        summary_path = os.path.join(config.log_dir, "evolution_summary_v2.json")
+        with open(summary_path, "w", encoding="utf-8") as handle:
+            json.dump(summary, handle, indent=2, ensure_ascii=False)
+        print(f"最佳程序 {best.id} 已恢复；指标 {json.dumps(best.metrics, ensure_ascii=False)}")
+        print(f"结果摘要: {summary_path}")
     return best
 
 
@@ -387,10 +371,12 @@ def main():
         asyncio.run(run_evolution(args, config))
     except KeyboardInterrupt:
         print("\n\n用户中断。")
+        sys.exit(130)
     except Exception as e:
         print(f"\n错误: {e}")
         import traceback
         traceback.print_exc()
+        sys.exit(1)
 
 
 if __name__ == "__main__":
